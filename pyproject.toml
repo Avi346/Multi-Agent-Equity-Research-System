@@ -1,9 +1,10 @@
 [project]
-name = "filinglens"
+name = "equity-research"
 version = "0.1.0"
-description = "Multi-agent equity research on Indian company filings"
+description = "Multi-agent equity research system for Indian company filings"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "openai>=3.65.0",
     "python-dotenv",
 ]
 
