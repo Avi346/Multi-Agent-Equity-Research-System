@@ -1,0 +1,17 @@
+[project]
+name = "filinglens"
+version = "0.1.0"
+description = "Multi-agent equity research on Indian company filings"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "python-dotenv",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "ruff",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

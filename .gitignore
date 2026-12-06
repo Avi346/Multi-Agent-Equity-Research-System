@@ -1,0 +1,15 @@
+ROADMAP.md
+CLAUDE.md
+.env
+
+data/raw/
+data/xbrl/
+cache/
+*.db
+llm_calls.jsonl
+
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+DECISIONS.md
