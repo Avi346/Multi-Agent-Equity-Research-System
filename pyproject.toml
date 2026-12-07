@@ -5,6 +5,7 @@ description = "Multi-agent equity research system for Indian company filings"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "openai>=3.65.0",
+    "pymupdf>=2.2",
     "python-dotenv",
 ]
 
