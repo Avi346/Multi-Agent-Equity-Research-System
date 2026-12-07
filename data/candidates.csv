@@ -1,0 +1,32 @@
+company,name,nse_symbol,sector,fy_end,split,status,presentation_FY26Q3,transcript_FY26Q3,presentation_FY26Q4,transcript_FY26Q4,presentation_FY27Q1,transcript_FY27Q1,presentation_FY27Q2,transcript_FY27Q2,annual_report_fy26,text_layer,volume_price_disclosed,corporate_action,notes
+birlacorp,Birla Corporation,BIRLACORPN,cement,March,dev,pick,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,none,
+ultratech,UltraTech Cement,ULTRACEMCO,cement,March,test,pick,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,India Cements consolidated from Dec 2024,use standalone for volume x price
+shreecem,Shree Cement,SHREECEM,cement,March,test,pick,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,none,
+jkcement,JK Cement,JKCEMENT,cement,March,test,pick,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,none,
+ramcocem,The Ramco Cements,RAMCOCEM,cement,March,test,pick,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,none,
+jklakshmi,JK Lakshmi Cement,JKLAKSHMI,cement,March,test,pick,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,Udaipur Cement merged Jul 2025 (before period),comparatives restated
+dalmia,Dalmia Bharat,DALBHARAT,cement,March,,reserve,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,JAL cement assets bought May 2026; Bhilai Jaypee LOI Jul 2026,
+nuvoco,Nuvoco Vistas,NUVOCO,cement,March,,reserve,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,Vadraj Cement bought Jun 2025 (plant idle until Q3 FY27),
+starcement,Star Cement,STARCEMENT,cement,March,,reserve,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,none,
+acc,ACC,ACC,cement,March,,dropped,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,merged into Ambuja (appointed date 1 Jan 2026),company stops existing mid-period
+ambuja,Ambuja Cements,AMBUJACEM,cement,March,,dropped,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,absorbing ACC and Orient Cement,standalone changes mid-period
+hero,Hero MotoCorp,HEROMOTOCO,autos,March,dev,pick,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,none,
+maruti,Maruti Suzuki,MARUTI,autos,March,test,pick,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,Suzuki Motor Gujarat merged Dec 2025 (wholly owned),use consolidated
+bajajauto,Bajaj Auto,BAJAJ-AUTO,autos,March,test,pick,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,KTM consolidated from Nov 2025,use standalone
+tvsmotor,TVS Motor,TVSMOTOR,autos,March,test,pick,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,"restructuring approved Oct 2026, not yet effective",
+eicher,Eicher Motors,EICHERMOT,autos,March,test,pick,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,none,
+ashokley,Ashok Leyland,ASHOKLEY,autos,March,test,pick,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,HLFL merging into NDL Ventures (finance arm),use standalone
+hyundai,Hyundai Motor India,HYUNDAI,autos,March,,reserve,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,none,
+mm,Mahindra & Mahindra,M&M,autos,March,,reserve,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,truck and bus unit sold to SML Mahindra,autos + tractors mixed
+escorts,Escorts Kubota,ESCORTS,autos,March,,reserve,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,railway business sold (2025),tractors
+jupiter,Jupiter Life Line Hospitals,JLHL,hospitals,March,dev,pick,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,none,
+maxhealth,Max Healthcare,MAXHEALTH,hospitals,March,test,pick,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,58% of Kalinga Hospital bought 2026,small bolt-on
+fortis,Fortis Healthcare,FORTIS,hospitals,March,test,pick,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,"4 subsidiaries merged in, effective Mar 2026",internal
+kims,KIMS,KIMS,hospitals,March,test,pick,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,subsidiary mergers approved Nov-Dec 2026 (after period),
+rainbow,Rainbow Children's Medicare,RAINBOW,hospitals,March,test,pick,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,76% of Prashanthi Medicare (small),
+medanta,Global Health (Medanta),MEDANTA,hospitals,March,test,pick,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,80-bed Indore hospital takeover (small),
+hcg,HealthCare Global,HCG,hospitals,March,,reserve,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,none,
+apollo,Apollo Hospitals,APOLLOHOSP,hospitals,March,,reserve,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,pharmacy/digital demerger expected Q4 FY27,hospitals only part of revenue
+yatharth,Yatharth Hospital,YATHARTH,hospitals,March,,reserve,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,Aster/Advent stake talks Aug 2026,
+asterdm,Aster DM Healthcare,ASTERDM,hospitals,March,,dropped,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,"merged with Quality Care, live Jul 2026",different company before and after
+narayana,Narayana Health,NH,hospitals,March,,dropped,yes,yes,yes,yes,yes,yes,yes,yes,yes,to_check,to_check,UK Practice Plus consolidated from Nov 2025,consolidated jumps inside FY26Q3
