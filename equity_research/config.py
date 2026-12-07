@@ -11,6 +11,7 @@ RAW_DIR = DATA_DIR / "raw"
 XBRL_DIR = DATA_DIR / "xbrl"
 CACHE_DIR = ROOT_DIR / "cache"
 LLM_LOG = ROOT_DIR / "llm_calls.jsonl"
+DB_URL = f"sqlite:///{ROOT_DIR / 'equity.db'}"
 
 PROVIDERS = {
     "nvidia": {

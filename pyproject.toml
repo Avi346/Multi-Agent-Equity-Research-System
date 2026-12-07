@@ -7,6 +7,7 @@ dependencies = [
     "openai>=3.65.0",
     "pymupdf>=2.2",
     "python-dotenv",
+    "sqlmodel>=0.0.50",
 ]
 
 [dependency-groups]
