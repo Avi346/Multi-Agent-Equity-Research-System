@@ -1,0 +1,142 @@
+import csv
+import re
+
+import pymupdf
+from sqlmodel import select
+
+from equity_research import config, db
+from equity_research.db import Document, Page
+
+NEAR_EMPTY_CHARS = 100
+# both gaps are fractions of the word height, so they work for any font size
+LINE_GAP = 0.5
+CELL_GAP = 0.5
+GLUE_GAP = 0.15
+OVERLAP = 0.25
+
+
+def split_words(chars: list[dict]) -> list[tuple[pymupdf.Rect, str]]:
+    words = []
+    rect, text = None, ""
+    for char in chars + [{"c": " ", "bbox": None}]:
+        if char["c"].isspace():
+            if text:
+                words.append((rect, text))
+            rect, text = None, ""
+        else:
+            box = pymupdf.Rect(char["bbox"])
+            rect = box if rect is None else rect | box
+            text += char["c"]
+    return words
+
+
+def words_by_direction(page: pymupdf.Page) -> dict[tuple, list[tuple]]:
+    groups = {}
+    for block in page.get_text("rawdict")["blocks"]:
+        for line in block.get("lines", []):
+            dx, dy = (round(v) for v in line["dir"])
+            chars = [char for span in line["spans"] for char in span["chars"]]
+            for rect, text in split_words(chars):
+                # turn the page so this text reads left to right, top to bottom
+                along = [rect.x0 * dx + rect.y0 * dy, rect.x1 * dx + rect.y1 * dy]
+                across = [rect.y0 * dx - rect.x0 * dy, rect.y1 * dx - rect.x1 * dy]
+                word = (min(along), min(across), max(along), max(across), text)
+                groups.setdefault((dx, dy), []).append(word)
+    return groups
+
+
+def group_lines(words: list[tuple]) -> list[list[tuple]]:
+    lines = []
+    for word in sorted(words, key=lambda w: (w[3], w[0])):
+        if lines:
+            first = lines[-1][0]
+            if abs(word[3] - first[3]) <= LINE_GAP * (first[3] - first[1]):
+                lines[-1].append(word)
+                continue
+        lines.append([word])
+    return lines
+
+
+def is_number(text: str) -> bool:
+    return re.fullmatch(r"\(?-?[\d,]*\d(\.\d+)?\)?%?", text) is not None
+
+
+def line_to_cells(line: list[tuple]) -> str:
+    cells = []
+    prev = None
+    for word in sorted(line):
+        height = max(word[3] - word[1], prev[3] - prev[1]) if prev else 0
+        gap = word[0] - prev[2] if prev else 0
+        # two numbers side by side are always two columns, however close
+        both_numbers = prev and is_number(prev[4]) and is_number(word[4])
+        joined = cells[-1] + word[4] if prev else ""
+        if prev and is_number(joined) and -OVERLAP * height < gap < GLUE_GAP * height:
+            # touching pieces are one number the PDF split, like "1" "4.45" for 14.45
+            cells[-1] = joined
+        elif prev and not both_numbers and gap < CELL_GAP * height:
+            cells[-1] += " " + word[4]
+        else:
+            cells.append(word[4])
+        prev = word
+    return " | ".join(cells)
+
+
+def layout_rows(page: pymupdf.Page) -> str:
+    groups = words_by_direction(page)
+    # the most common direction first, sideways labels and watermarks after
+    ordered = sorted(groups.values(), key=len, reverse=True)
+    return "\n".join(line_to_cells(line) for words in ordered for line in group_lines(words))
+
+
+def open_pdf(path) -> pymupdf.Document:
+    pdf = pymupdf.open(path)
+    # a PDF portfolio is a cover page with the real document attached
+    attached = [i for i in range(pdf.embfile_count()) if pdf.embfile_info(i)["filename"].lower().endswith(".pdf")]
+    if attached:
+        biggest = max(attached, key=lambda i: pdf.embfile_info(i)["size"])
+        inner = pymupdf.open(stream=pdf.embfile_get(biggest), filetype="pdf")
+        if len(inner) > len(pdf):
+            pdf.close()
+            return inner
+    return pdf
+
+
+def load_pages(document: Document) -> list[Page]:
+    pages = []
+    with open_pdf(config.ROOT_DIR / document.path) as pdf:
+        for number, page in enumerate(pdf, start=1):
+            text = page.get_text().strip()
+            pages.append(Page(
+                document_id=document.id,
+                page_number=number,
+                text=text,
+                tables_md=layout_rows(page),
+                near_empty=len(text) < NEAR_EMPTY_CHARS,
+            ))
+    return pages
+
+
+def ingest_all() -> None:
+    db.create_db()
+    with open(config.DATA_DIR / "manifest.csv", encoding="utf-8") as f:
+        rows = [r for r in csv.DictReader(f) if r["path"].endswith(".pdf") and r["downloaded_on"]]
+
+    with db.get_session() as session:
+        done = set(session.exec(select(Document.path)).all())
+        for row in rows:
+            if row["path"] in done:
+                continue
+            document = Document(company=row["company"], sector=row["sector"], fy_end=row["fy_end"],
+                                period=row["period"], doc_type=row["doc_type"], path=row["path"])
+            session.add(document)
+            session.flush()
+            pages = load_pages(document)
+            document.num_pages = len(pages)
+            session.add_all(pages)
+            # one commit per document, so a crash keeps everything before it
+            session.commit()
+            print(f"{row['path']}: {len(pages)} pages")
+
+
+if __name__ == "__main__":
+    ingest_all()
