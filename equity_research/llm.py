@@ -22,8 +22,10 @@ def get_client(provider: str) -> openai.OpenAI:
     return _clients[provider]
 
 
-def cache_key(provider, model, messages, tools, temperature, repeat_id) -> str:
+def cache_key(provider, model, messages, tools, temperature, repeat_id, extra_body=None) -> str:
     data = [provider, model, messages, tools, temperature, repeat_id]
+    if extra_body:
+        data.append(extra_body)
     text = json.dumps(data, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -37,8 +39,9 @@ def call_llm(
     repeat_id: int = 0,
     run_id: str | None = None,
     agent: str | None = None,
+    extra_body: dict | None = None,
 ) -> dict:
-    key = cache_key(provider, model, messages, tools, temperature, repeat_id)
+    key = cache_key(provider, model, messages, tools, temperature, repeat_id, extra_body)
     cache_file = config.CACHE_DIR / "llm" / f"{key}.json"
 
     if cache_file.exists():
@@ -58,12 +61,15 @@ def call_llm(
                 kwargs = {"model": model, "messages": messages, "temperature": temperature}
                 if tools:
                     kwargs["tools"] = tools
+                if extra_body:
+                    kwargs["extra_body"] = extra_body
                 response = get_client(provider).chat.completions.create(**kwargs)
                 break
-            except (openai.RateLimitError, openai.APIConnectionError, openai.InternalServerError):
+            except (openai.RateLimitError, openai.APIConnectionError, openai.InternalServerError) as error:
                 if attempt == config.MAX_RETRIES - 1:
                     raise
-                sleep_for = 2**attempt
+                # a rate limit lasts longer than a network blip, so wait a full minute
+                sleep_for = 60 if isinstance(error, openai.RateLimitError) else 2**attempt
                 time.sleep(sleep_for)
                 waited += sleep_for
 

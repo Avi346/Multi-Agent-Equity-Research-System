@@ -70,4 +70,4 @@ def test_retries_after_rate_limit(fake):
     result = llm.call_llm("groq", "m", MESSAGES)
     assert result["content"] == "hello"
     assert fake.calls == 3
-    assert '"seconds_rate_limited": 3' in config.LLM_LOG.read_text()
+    assert '"seconds_rate_limited": 120' in config.LLM_LOG.read_text()
