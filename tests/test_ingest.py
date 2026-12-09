@@ -1,15 +1,24 @@
+import json
+
 import pymupdf
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from equity_research import config, db, llm
 from equity_research.db import Document, Page
 from equity_research.ingest import (
+    blocks_toc,
+    bookmarks_toc,
+    covers_all_pages,
+    find_contents_pages,
     layout_rows,
     load_pages,
+    match_contents,
     needs_vision,
     open_pdf,
+    read_contents,
+    save_tree,
+    section_ranges,
     transcribe_all,
-    tree_from_bookmarks,
 )
 
 
@@ -127,7 +136,7 @@ def test_bookmarks_become_sections_with_page_ranges(tmp_path, monkeypatch):
                             period="FY26", doc_type="annual_report", path="annual_report.pdf")
         session.add(document)
         session.flush()
-        nodes = {n.title: n for n in tree_from_bookmarks(session, document)}
+        nodes = {n.title: n for n in save_tree(session, document, section_ranges(bookmarks_toc(document), 10))}
 
         assert "Broken link" not in nodes
         assert (nodes["Chapter A"].page_start, nodes["Chapter A"].page_end) == (1, 6)
@@ -137,6 +146,58 @@ def test_bookmarks_become_sections_with_page_ranges(tmp_path, monkeypatch):
         assert (nodes["Chapter B"].page_start, nodes["Chapter B"].page_end) == (7, 10)
         assert nodes["Part A2"].parent_id == nodes["Chapter A"].id
         assert nodes["Chapter B"].parent_id is None
+
+
+def test_contents_page_entries_are_checked_against_pages(monkeypatch):
+    contents = "Contents\n" + "\n".join(f"{title} ..... {n}" for title, n in [
+        ("Directors' Report", 1), ("Corporate Governance", 3), ("Balance Sheet", 5), ("Notice", 6),
+        ("Auditors", 7), ("Cash Flow", 8), ("Equity", 9), ("Notes", 10)])
+    texts = ["Annual Report 2025-26", contents, "DIRECTORS’ REPORT\nYour directors present", "1,234.56",
+             "Report on CORPORATE GOVERNANCE", "Board meetings", "BALANCE SHEET as at March 31", "Other"]
+    pages = [Page(document_id=1, page_number=n, text=t, tables_md=t) for n, t in enumerate(texts, start=1)]
+
+    reply = {"entries": [{"title": "Directors' Report", "page": 1, "level": 1},
+                         {"title": "Corporate Governance", "page": 3, "level": 1},
+                         {"title": "Balance Sheet", "page": 5, "level": 1},
+                         {"title": "Made Up Section", "page": 6, "level": 1}]}
+    monkeypatch.setattr(llm, "call_llm", lambda *args, **kwargs: {"content": json.dumps(reply)})
+
+    found = find_contents_pages(pages)
+    entries = match_contents(read_contents(found), pages)
+
+    assert [p.page_number for p in found] == [2]
+    # printed page 1 is pdf page 3; the made-up entry is not on its page, so it is dropped
+    assert entries == [(1, "Directors' Report", 3), (1, "Corporate Governance", 5), (1, "Balance Sheet", 7)]
+
+
+def make_pages(texts):
+    return [Page(document_id=1, page_number=n, text=t, tables_md=t) for n, t in enumerate(texts, start=1)]
+
+
+def test_short_document_lists_pages_without_repeated_header():
+    pages = make_pages(["ACME LIMITED\nStandalone results\nRevenue 100",
+                        "ACME LIMITED\n| Particulars | Q2 |\n| --- | --- |\n| Revenue | 120 |",
+                        "ACME LIMITED\nNotes to results"])
+    assert blocks_toc(pages) == [(1, "Standalone results Revenue 100", 1),
+                                 (1, "Particulars Q2 Revenue 120", 2),
+                                 (1, "Notes to results", 3)]
+
+
+def test_long_document_is_split_into_blocks():
+    ranges = section_ranges(blocks_toc(make_pages([f"Page text {n}" for n in range(1, 46)])), 45)
+    blocks = [(start, end) for level, _, start, end in ranges if level == 1]
+    assert blocks == [(1, 10), (11, 20), (21, 30), (31, 40), (41, 45)]
+    assert all(start == end for level, _, start, end in ranges if level == 2)
+
+
+def test_front_pages_get_their_own_section():
+    ranges = section_ranges([(1, "Notice", 5), (1, "Directors' Report", 10)], 20)
+    assert ranges == [(1, "Pages 1-4", 1, 4), (1, "Notice", 5, 9), (1, "Directors' Report", 10, 20)]
+    assert covers_all_pages(ranges, 20)
+
+
+def test_tree_that_misses_pages_is_rejected():
+    assert not covers_all_pages([(1, "A", 1, 3), (1, "B", 6, 10)], 10)
 
 
 def test_load_pages_flags_near_empty_pages(tmp_path, monkeypatch):

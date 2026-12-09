@@ -1,7 +1,9 @@
 import base64
 import csv
+import json
 import re
 import sys
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 import pymupdf
@@ -16,6 +18,9 @@ LINE_GAP = 0.5
 CELL_GAP = 0.5
 GLUE_GAP = 0.15
 OVERLAP = 0.25
+PREVIEW_CHARS = 150
+FLAT_MAX_PAGES = 30
+BLOCK_PAGES = 10
 
 
 def split_words(chars: list[dict]) -> list[tuple[pymupdf.Rect, str]]:
@@ -187,18 +192,38 @@ def load_pages(document: Document) -> list[Page]:
     return pages
 
 
-def tree_from_bookmarks(session, document: Document) -> list[TreeNode]:
+def bookmarks_toc(document: Document) -> list[tuple]:
     with open_pdf(config.ROOT_DIR / document.path) as pdf:
         last_page = len(pdf)
-        # broken bookmarks point to page -1 or past the end
-        toc = [(level, " ".join(title.split()), page) for level, title, page in pdf.get_toc() if 1 <= page <= last_page]
+        toc = [(level, " ".join(title.split()), page) for level, title, page in pdf.get_toc()]
+    # broken bookmarks point to page -1 or past the end; file names and "Untitled" are left over from merging PDFs
+    toc = [(level, title, page) for level, title, page in toc
+           if 1 <= page <= last_page and not re.search(r"\.pdf$|^untitled", title, re.IGNORECASE)]
+    return toc if len(toc) >= 3 else []
 
-    nodes = []
-    parents = []
+
+def section_ranges(toc: list[tuple], last_page: int) -> list[tuple]:
+    # pages before the first section (covers, highlights) get their own section, so no page is left out
+    if toc and min(p for _, _, p in toc) > 1:
+        first = min(p for _, _, p in toc)
+        toc = [(min(lv for lv, _, _ in toc), f"Pages 1-{first - 1}", 1)] + toc
+    ranges = []
     for i, (level, title, start) in enumerate(toc):
         # a section ends just before the next section at the same or a higher level
         next_start = next((p for lv, _, p in toc[i + 1:] if lv <= level and p > start), None)
-        end = next_start - 1 if next_start else last_page
+        ranges.append((level, title, start, next_start - 1 if next_start else last_page))
+    return ranges
+
+
+def covers_all_pages(ranges: list[tuple], last_page: int) -> bool:
+    covered = {page for _, _, start, end in ranges for page in range(start, end + 1)}
+    return covered >= set(range(1, last_page + 1))
+
+
+def save_tree(session, document: Document, ranges: list[tuple]) -> list[TreeNode]:
+    nodes = []
+    parents = []
+    for level, title, start, end in ranges:
         while parents and parents[-1].level >= level:
             parents.pop()
         node = TreeNode(document_id=document.id, parent_id=parents[-1].id if parents else None,
@@ -210,16 +235,121 @@ def tree_from_bookmarks(session, document: Document) -> list[TreeNode]:
     return nodes
 
 
+def is_contents_line(line: str) -> bool:
+    # "Directors' Report ........ 14", or a bare "14" on the line under its title
+    return re.fullmatch(r"(.*[A-Za-z].*?[\s.]+)?\d{1,3}", line.strip()) is not None
+
+
+def find_contents_pages(pages: list[Page]) -> list[Page]:
+    # not by the word "Contents": some reports say "Inside this report" or put it in an image
+    found = [p for p in pages[:15] if sum(is_contents_line(line) for line in p.text.splitlines()) >= 8]
+    return found[:3]
+
+
+CONTENTS_PROMPT = """Below is text from the first pages of a company annual report.
+If it contains a table of contents, list every entry with its printed page number.
+Use level 1 for section groups (like "Statutory Reports") and level 2 for the items under them; if there are no groups, use level 1 for all.
+Answer only with JSON: {"entries": [{"title": "Directors' Report", "page": 14, "level": 1}]}
+If there is no table of contents, answer {"entries": []}."""
+
+
+def read_contents(pages: list[Page]) -> list[tuple[int, str, int]]:
+    if not pages:
+        return []
+    # the rows text keeps each title and its page number on one line; plain text often splits them
+    text = "\n\n".join(f"--- page {p.page_number} ---\n{p.tables_md}" for p in pages)
+    provider, model = config.SMALL_MODEL
+    messages = [{"role": "user", "content": CONTENTS_PROMPT + "\n\n" + text}]
+    # with default settings it spent all 2,048 tokens reasoning and never answered on a long contents page
+    settings = {"reasoning_effort": "low", "max_completion_tokens": 8000}
+    reply = llm.call_llm(provider, model, messages, agent="contents", extra_body=settings)
+    match = re.search(r"\{.*\}", reply["content"] or "", re.DOTALL)
+    try:
+        entries = json.loads(match.group())["entries"] if match else []
+    except (json.JSONDecodeError, KeyError, TypeError):
+        return []
+    if not isinstance(entries, list):
+        return []
+    # only the shape is checked here; whether the pages are right is checked against the PDF later
+    return [(e["level"], " ".join(e["title"].split()), e["page"]) for e in entries
+            if isinstance(e, dict) and isinstance(e.get("title"), str) and e["title"].strip()
+            and isinstance(e.get("page"), int) and e.get("level") in (1, 2)]
+
+
+def squash(text: str) -> str:
+    # line breaks, spacing and curly quotes differ between the contents page and the section page
+    return re.sub(r"[^a-z0-9]", "", text.lower().replace("&", "and"))
+
+
+def match_contents(entries: list[tuple], pages: list[Page]) -> list[tuple]:
+    texts = {p.page_number: squash(p.text) for p in pages}
+
+    def on_page(title: str, page: int) -> bool:
+        return len(squash(title)) >= 3 and squash(title) in texts.get(page, "")
+
+    # printed page numbers skip the cover pages, so pdf page = printed page + shift;
+    # a PDF saved as two-page spreads holds two printed pages per pdf page
+    layouts = [(per_page, shift) for per_page in (1, 2) for shift in range(-5, 31)]
+    per_page, shift = max(layouts, key=lambda ls: (
+        sum(on_page(t, p // ls[0] + ls[1]) for _, t, p in entries), -ls[0], -abs(ls[1])))
+    matched = [(lv, t, p // per_page + shift) for lv, t, p in entries if on_page(t, p // per_page + shift)]
+    return sorted(matched, key=lambda e: e[2]) if len(matched) >= 3 else []
+
+
+def page_previews(pages: list[Page]) -> list[str]:
+    page_lines = [[line.strip() for line in p.text.splitlines() if line.strip()] for p in pages]
+    # a line on more than half the pages is a running header or footer, like the company name
+    counts = Counter(squash(line) for lines in page_lines for line in set(lines))
+    repeated = {line for line, n in counts.items() if len(pages) >= 3 and n > len(pages) / 2}
+    previews = []
+    for lines in page_lines:
+        text = " ".join(line for line in lines if squash(line) not in repeated)
+        # vision pages are Markdown, so drop table pipes and header dashes from the preview
+        text = " ".join(re.sub(r"[|#*]|-{3,}", " ", text).split())
+        previews.append(text[:PREVIEW_CHARS] or "(empty page)")
+    return previews
+
+
+def blocks_toc(pages: list[Page]) -> list[tuple]:
+    previews = page_previews(pages)
+    if len(pages) <= FLAT_MAX_PAGES:
+        return [(1, preview, p.page_number) for p, preview in zip(pages, previews)]
+    # a long document gets blocks of pages, so the top level stays short enough to scan
+    toc = []
+    for i in range(0, len(pages), BLOCK_PAGES):
+        block = pages[i:i + BLOCK_PAGES]
+        toc.append((1, f"Pages {block[0].page_number}-{block[-1].page_number}", block[0].page_number))
+        toc += [(2, preview, p.page_number) for p, preview in zip(block, previews[i:i + BLOCK_PAGES])]
+    return toc
+
+
+def choose_tree(document: Document, pages: list[Page]) -> tuple[str, list[tuple]]:
+    methods = []
+    if document.doc_type == "annual_report":
+        methods.append(("bookmarks", lambda: bookmarks_toc(document)))
+        methods.append(("contents page", lambda: match_contents(read_contents(find_contents_pages(pages)), pages)))
+    # the last method works for any pdf, so every document gets a tree
+    methods.append(("page previews", lambda: blocks_toc(pages)))
+    for method, make_toc in methods:
+        ranges = section_ranges(make_toc(), len(pages))
+        if ranges and covers_all_pages(ranges, len(pages)):
+            return method, ranges
+    return "none", []
+
+
 def build_trees() -> None:
     with db.get_session() as session:
         done = set(session.exec(select(TreeNode.document_id)).all())
-        reports = session.exec(select(Document).where(Document.doc_type == "annual_report")).all()
-        for document in reports:
+        # transcripts get their own tree, split by speaker
+        documents = session.exec(select(Document).where(Document.doc_type != "transcript")).all()
+        for document in documents:
             if document.id in done:
                 continue
-            nodes = tree_from_bookmarks(session, document)
+            pages = session.exec(select(Page).where(Page.document_id == document.id).order_by(Page.page_number)).all()
+            method, ranges = choose_tree(document, pages)
+            nodes = save_tree(session, document, ranges)
             session.commit()
-            print(f"{document.path}: {len(nodes)} sections")
+            print(f"{document.path}: {len(nodes)} sections from {method}")
 
 
 def ingest_all() -> None:
