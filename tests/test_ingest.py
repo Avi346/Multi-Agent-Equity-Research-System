@@ -9,6 +9,7 @@ from equity_research.ingest import (
     needs_vision,
     open_pdf,
     transcribe_all,
+    tree_from_bookmarks,
 )
 
 
@@ -108,6 +109,34 @@ def test_transcribe_all_replaces_only_scanned_pages(tmp_path, monkeypatch):
     assert [p.from_image for p in pages] == [False, True]
     assert pages[1].text == "| Revenue from operations | 14,687.43 |"
     assert "Revenue from operations 14,687.43" in pages[0].text
+
+
+def test_bookmarks_become_sections_with_page_ranges(tmp_path, monkeypatch):
+    pdf = pymupdf.open()
+    for _ in range(10):
+        pdf.new_page()
+    pdf.set_toc([[1, "Chapter A", 1], [2, "Part A1", 1], [2, "Part A2", 4],
+                 [1, "Chapter B", 7], [1, "Broken link", -1], [1, "Untitled", 2]])
+    pdf.save(tmp_path / "annual_report.pdf")
+    monkeypatch.setattr(config, "ROOT_DIR", tmp_path)
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+
+    with Session(engine) as session:
+        document = Document(company="hero", sector="autos", fy_end="March",
+                            period="FY26", doc_type="annual_report", path="annual_report.pdf")
+        session.add(document)
+        session.flush()
+        nodes = {n.title: n for n in tree_from_bookmarks(session, document)}
+
+        assert "Broken link" not in nodes
+        assert (nodes["Chapter A"].page_start, nodes["Chapter A"].page_end) == (1, 6)
+        assert (nodes["Part A1"].page_start, nodes["Part A1"].page_end) == (1, 3)
+        assert (nodes["Part A2"].page_start, nodes["Part A2"].page_end) == (4, 6)
+        # the bookmark that jumps back to page 2 must not cut Chapter B short
+        assert (nodes["Chapter B"].page_start, nodes["Chapter B"].page_end) == (7, 10)
+        assert nodes["Part A2"].parent_id == nodes["Chapter A"].id
+        assert nodes["Chapter B"].parent_id is None
 
 
 def test_load_pages_flags_near_empty_pages(tmp_path, monkeypatch):

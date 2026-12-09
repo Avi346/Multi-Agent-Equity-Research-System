@@ -8,7 +8,7 @@ import pymupdf
 from sqlmodel import select
 
 from equity_research import config, db, llm
-from equity_research.db import Document, Page
+from equity_research.db import Document, Page, TreeNode
 
 NEAR_EMPTY_CHARS = 100
 # both gaps are fractions of the word height, so they work for any font size
@@ -187,6 +187,41 @@ def load_pages(document: Document) -> list[Page]:
     return pages
 
 
+def tree_from_bookmarks(session, document: Document) -> list[TreeNode]:
+    with open_pdf(config.ROOT_DIR / document.path) as pdf:
+        last_page = len(pdf)
+        # broken bookmarks point to page -1 or past the end
+        toc = [(level, " ".join(title.split()), page) for level, title, page in pdf.get_toc() if 1 <= page <= last_page]
+
+    nodes = []
+    parents = []
+    for i, (level, title, start) in enumerate(toc):
+        # a section ends just before the next section at the same or a higher level
+        next_start = next((p for lv, _, p in toc[i + 1:] if lv <= level and p > start), None)
+        end = next_start - 1 if next_start else last_page
+        while parents and parents[-1].level >= level:
+            parents.pop()
+        node = TreeNode(document_id=document.id, parent_id=parents[-1].id if parents else None,
+                        title=title, level=level, page_start=start, page_end=end)
+        session.add(node)
+        session.flush()
+        parents.append(node)
+        nodes.append(node)
+    return nodes
+
+
+def build_trees() -> None:
+    with db.get_session() as session:
+        done = set(session.exec(select(TreeNode.document_id)).all())
+        reports = session.exec(select(Document).where(Document.doc_type == "annual_report")).all()
+        for document in reports:
+            if document.id in done:
+                continue
+            nodes = tree_from_bookmarks(session, document)
+            session.commit()
+            print(f"{document.path}: {len(nodes)} sections")
+
+
 def ingest_all() -> None:
     db.create_db()
     with open(config.DATA_DIR / "manifest.csv", encoding="utf-8") as f:
@@ -211,5 +246,6 @@ def ingest_all() -> None:
 
 if __name__ == "__main__":
     ingest_all()
+    build_trees()
     # vision calls only when asked: python -m equity_research.ingest 50
     transcribe_all(int(sys.argv[1]) if len(sys.argv) > 1 else 0)
