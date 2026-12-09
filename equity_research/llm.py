@@ -49,26 +49,22 @@ def call_llm(
         write_log(provider, model, run_id, agent, saved["usage"], 0.0, 0.0, cache_hit=True)
         return saved["message"]
 
-    start = time.time()
-    waited = 0.0
+    kwargs = {"model": model, "messages": messages, "temperature": temperature}
+    if tools:
+        kwargs["tools"] = tools
+    if extra_body:
+        kwargs["extra_body"] = extra_body
 
-    wait_start = time.time()
+    start = time.time()
     with _limits[provider]:
-        waited += time.time() - wait_start
-        response = None
+        waited = time.time() - start
         for attempt in range(config.MAX_RETRIES):
             try:
-                kwargs = {"model": model, "messages": messages, "temperature": temperature}
-                if tools:
-                    kwargs["tools"] = tools
-                if extra_body:
-                    kwargs["extra_body"] = extra_body
                 response = get_client(provider).chat.completions.create(**kwargs)
                 break
             except (openai.RateLimitError, openai.APIConnectionError, openai.InternalServerError) as error:
                 if attempt == config.MAX_RETRIES - 1:
                     raise
-                # a rate limit lasts longer than a network blip, so wait a full minute
                 sleep_for = 60 if isinstance(error, openai.RateLimitError) else 2**attempt
                 time.sleep(sleep_for)
                 waited += sleep_for
