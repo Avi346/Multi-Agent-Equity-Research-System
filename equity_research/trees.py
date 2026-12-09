@@ -11,6 +11,13 @@ from equity_research.pdf_text import open_pdf
 PREVIEW_CHARS = 150
 FLAT_MAX_PAGES = 30
 BLOCK_PAGES = 10
+SUMMARY_PAGES = 6
+SUMMARY_PAGE_CHARS = 1000
+SUMMARY_MAX_CHARS = 400
+
+SUMMARY_PROMPT = """Below are pages sampled from one section of a company filing.
+In under 40 words, say what the section covers: its topics, statements and tables.
+Start with the topic, not with "This section". Do not include any numbers or figures."""
 
 CONTENTS_PROMPT = """Below is text from the first pages of a company annual report.
 If it contains a table of contents, list every entry with its printed page number.
@@ -157,23 +164,29 @@ def match_contents(entries: list[tuple], pages: list[Page]) -> list[tuple]:
     return sorted(matched, key=lambda entry: entry[2])
 
 
-def page_previews(pages: list[Page]) -> list[str]:
-    all_lines = []
-    for page in pages:
-        all_lines.append([line.strip() for line in page.text.splitlines() if line.strip()])
+def page_lines(page: Page) -> list[str]:
+    return [line.strip() for line in page.text.splitlines() if line.strip()]
 
+
+def repeated_lines(pages: list[Page]) -> set[str]:
     # lines on most pages are headers or footers, like the company name
+    if len(pages) < 3:
+        return set()
     counts = Counter()
-    for lines in all_lines:
-        counts.update({squash(line) for line in lines})
-    repeated = set()
-    if len(pages) >= 3:
-        repeated = {line for line, n in counts.items() if n > len(pages) / 2}
+    for page in pages:
+        counts.update({squash(line) for line in page_lines(page)})
+    return {line for line, n in counts.items() if n > len(pages) / 2}
 
+
+def without_repeated(page: Page, repeated: set[str]) -> str:
+    return " ".join(line for line in page_lines(page) if squash(line) not in repeated)
+
+
+def page_previews(pages: list[Page]) -> list[str]:
+    repeated = repeated_lines(pages)
     previews = []
-    for lines in all_lines:
-        text = " ".join(line for line in lines if squash(line) not in repeated)
-        text = re.sub(r"[|#*]|-{3,}", " ", text)
+    for page in pages:
+        text = re.sub(r"[|#*]|-{3,}", " ", without_repeated(page, repeated))
         text = " ".join(text.split())
         previews.append(text[:PREVIEW_CHARS] or "(empty page)")
     return previews
@@ -233,3 +246,49 @@ def build_trees() -> list[str]:
                 continue
             print(f"{document.path}: {len(nodes)} sections from {method}")
     return failed
+
+
+def has_figures(text: str) -> bool:
+    return re.search(r"\d+\.\d|\d{1,3}(,\d{2,3})+|\d\s*%", text) is not None
+
+
+def summarise_section(text: str) -> str:
+    messages = [{"role": "user", "content": SUMMARY_PROMPT + "\n\n" + text}]
+    provider, model = config.SUMMARY_MODEL
+    no_thinking = {"chat_template_kwargs": {"enable_thinking": False}}
+    reply = llm.call_llm(provider, model, messages, agent="summary", extra_body=no_thinking)
+    summary = " ".join((reply["content"] or "").split())
+    # summaries are only for finding sections, so a figure in one must never be used as a fact
+    if has_figures(summary):
+        return ""
+    return summary[:SUMMARY_MAX_CHARS]
+
+
+def sample_pages(start: int, end: int) -> list[int]:
+    step = max(1, (end - start + 1) // SUMMARY_PAGES)
+    return list(range(start, end + 1, step))[:SUMMARY_PAGES]
+
+
+def summarise_nodes() -> None:
+    with db.get_session() as session:
+        documents = session.exec(select(Document).where(Document.num_pages > FLAT_MAX_PAGES)).all()
+        for document in documents:
+            pages = session.exec(select(Page).where(Page.document_id == document.id)).all()
+            repeated = repeated_lines(pages)
+            page_text = {}
+            for page in pages:
+                page_text[page.page_number] = without_repeated(page, repeated)
+
+            query = select(TreeNode).where(TreeNode.document_id == document.id, TreeNode.summary == "")
+            done = 0
+            for node in session.exec(query).all():
+                if node.page_end == node.page_start:
+                    continue
+                text = ""
+                for number in sample_pages(node.page_start, node.page_end):
+                    text += f"--- page {number} ---\n" + page_text.get(number, "")[:SUMMARY_PAGE_CHARS] + "\n"
+                node.summary = summarise_section(text)
+                session.add(node)
+                done += 1
+            session.commit()
+            print(f"{document.path}: {done} sections summarised")

@@ -16,6 +16,8 @@ from equity_research.trees import (
     read_contents,
     save_tree,
     section_ranges,
+    summarise_nodes,
+    summarise_section,
 )
 
 
@@ -142,3 +144,45 @@ def test_broken_pdf_is_skipped_not_fatal(tmp_path, monkeypatch):
         titles = session.exec(select(TreeNode.title)).all()
     assert failed == ["broken.pdf"]
     assert titles == ["Standalone results"]
+
+
+def test_only_multi_page_sections_of_long_documents_get_summaries(tmp_path, monkeypatch):
+    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    SQLModel.metadata.create_all(engine)
+    monkeypatch.setattr(db, "engine", engine)
+    calls = []
+
+    def fake_call_llm(provider, model, messages, **kwargs):
+        calls.append(messages)
+        return {"content": "Directors' report and corporate governance."}
+
+    monkeypatch.setattr(llm, "call_llm", fake_call_llm)
+
+    with Session(engine) as session:
+        long_doc = Document(company="hero", sector="autos", fy_end="March", period="FY26",
+                            doc_type="annual_report", path="ar.pdf", num_pages=40)
+        short_doc = Document(company="hero", sector="autos", fy_end="March", period="FY27Q2",
+                             doc_type="results", path="results.pdf", num_pages=5)
+        session.add_all([long_doc, short_doc])
+        session.flush()
+        for n in range(1, 41):
+            session.add(Page(document_id=long_doc.id, page_number=n, text=f"Board report page {n}"))
+        session.add_all([
+            TreeNode(document_id=long_doc.id, title="Pages 1-10", level=1, page_start=1, page_end=10),
+            TreeNode(document_id=long_doc.id, title="Board report page 11", level=2, page_start=11, page_end=11),
+            TreeNode(document_id=short_doc.id, title="Results", level=1, page_start=1, page_end=5),
+        ])
+        session.commit()
+
+    summarise_nodes()
+    summarise_nodes()
+
+    with Session(engine) as session:
+        summaries = [n.summary for n in session.exec(select(TreeNode).order_by(TreeNode.id)).all()]
+    assert len(calls) == 1
+    assert summaries == ["Directors' report and corporate governance.", "", ""]
+
+
+def test_summary_with_figures_is_dropped(monkeypatch):
+    monkeypatch.setattr(llm, "call_llm", lambda *args, **kwargs: {"content": "Revenue rose 12.5% to 14,687.43 crore."})
+    assert summarise_section("some pages") == ""

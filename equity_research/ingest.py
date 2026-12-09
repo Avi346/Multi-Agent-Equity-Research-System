@@ -6,7 +6,7 @@ from sqlmodel import select
 from equity_research import config, db
 from equity_research.db import Document, Page
 from equity_research.pdf_text import NEAR_EMPTY_CHARS, layout_rows, open_pdf
-from equity_research.trees import build_trees
+from equity_research.trees import build_trees, summarise_nodes
 from equity_research.vision import transcribe_all
 
 
@@ -54,4 +54,5 @@ def ingest_all() -> None:
 if __name__ == "__main__":
     ingest_all()
     build_trees()
+    summarise_nodes()
     transcribe_all(int(sys.argv[1]) if len(sys.argv) > 1 else 0)
