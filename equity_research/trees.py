@@ -257,7 +257,7 @@ def summarise_section(text: str) -> str:
     provider, model = config.SUMMARY_MODEL
     no_thinking = {"chat_template_kwargs": {"enable_thinking": False}}
     reply = llm.call_llm(provider, model, messages, agent="summary", extra_body=no_thinking)
-    summary = " ".join((reply["content"] or "").split())
+    summary = " ".join((reply["content"] or "").replace("*", "").split())
     # summaries are only for finding sections, so a figure in one must never be used as a fact
     if has_figures(summary):
         return ""

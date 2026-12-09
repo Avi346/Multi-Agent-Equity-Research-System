@@ -67,6 +67,7 @@ class Claim(SQLModel, table=True):
     page: int | None = None
     quote: str | None = None
     quote_found: bool = False
+    found_with: str | None = None
     code: str | None = None
     verifier_value: float | None = None
     verifier_page: int | None = None

@@ -1,0 +1,39 @@
+def spec(name: str, description: str, properties: dict, required: list[str]) -> dict:
+    return {"type": "function",
+            "function": {"name": name, "description": description,
+                         "parameters": {"type": "object", "properties": properties, "required": required}}}
+
+
+TEXT = {"type": "string"}
+INTEGER = {"type": "integer"}
+NUMBER = {"type": "number"}
+
+TOOL_SPECS = [
+    spec("list_documents", "List this company's documents with their ids, types, periods and page counts.", {}, []),
+    spec("navigate_tree", "Show the sections of a document, or the sub-sections of one section, with page ranges "
+         "and short summaries. Leave node_id out to see the top level.",
+         {"document_id": INTEGER, "node_id": INTEGER}, ["document_id"]),
+    spec("read_page", "Read one page of a document. Tables are shown row by row.",
+         {"document_id": INTEGER, "page": INTEGER}, ["document_id", "page"]),
+    spec("search_pages", "Keyword search over this company's pages. Returns the best pages with a snippet. "
+         "doc_type can be results, presentation, transcript or annual_report.",
+         {"query": TEXT, "doc_type": TEXT}, ["query"]),
+    spec("get_xbrl_fact", "Get a checked figure from the company's XBRL filing, in crore. Metrics: revenue, "
+         "other_income, total_expenses, profit_before_exceptional, exceptional_items, profit_before_tax, tax, "
+         "profit_continuing, profit_discontinued, share_of_associates, net_profit.",
+         {"metric": TEXT, "period": TEXT, "basis": TEXT}, ["metric", "period", "basis"]),
+    spec("calculate", "Do maths in code. pct_change: change from a (old) to b (new) in %. diff: a - b. "
+         "ratio: a / b. margin and share: a / b in %. sum: a + b.",
+         {"op": {"type": "string", "enum": ["pct_change", "diff", "ratio", "margin", "share", "sum"]},
+          "a": NUMBER, "b": NUMBER}, ["op", "a", "b"]),
+    spec("write_claim", "Save a fact you found. The quote must be copied exactly from the cited page, and a "
+         "numeric value must appear in the quote as written. Use not_disclosed when the filings do not say.",
+         {"kind": {"type": "string", "enum": ["numeric", "range", "categorical", "quote", "not_disclosed"]},
+          "statement": TEXT, "metric_label": TEXT, "period": TEXT, "basis": TEXT,
+          "document_id": INTEGER, "page": INTEGER, "quote": TEXT,
+          "value": NUMBER, "value_low": NUMBER, "value_high": NUMBER, "unit": TEXT, "label": TEXT},
+         ["kind", "statement", "metric_label", "period"]),
+    spec("add_lead", "Note something worth following up, and where to look for it.",
+         {"description": TEXT, "where_to_look": TEXT}, ["description", "where_to_look"]),
+    spec("finish", "End the investigation with a short summary of what you found.", {"summary": TEXT}, ["summary"]),
+]

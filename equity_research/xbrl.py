@@ -102,6 +102,7 @@ def failed_checks(facts: dict[str, float]) -> list[str]:
     if has_all(f, "profit_before_tax", "tax", "profit_continuing") and not is_close(
             f["profit_before_tax"] - f["tax"], f["profit_continuing"]):
         failed.append("tax")
+    # the sebi format adds the share of associates after tax, unlike most results pdfs
     parts = f.get("profit_continuing", 0) + f.get("profit_discontinued", 0) + f.get("share_of_associates", 0)
     if has_all(f, "profit_continuing", "net_profit") and not is_close(parts, f["net_profit"]):
         failed.append("net profit")
