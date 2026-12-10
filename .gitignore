@@ -14,3 +14,4 @@ __pycache__/
 .ruff_cache/
 DECISIONS.md
 .claude/settings.local.json
+traces/

@@ -30,6 +30,5 @@ MAIN_MODEL = ("nvidia", "moonshotai/kimi-k3.1-pro")
 VERIFIER_MODEL = ("groq", "openai/gpt-oss-120b")
 SMALL_MODEL = ("groq", "openai/gpt-oss-20b")
 VISION_MODEL = ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b")
-SUMMARY_MODEL = ("nvidia", "nvidia/nemotron-3.5-lightning-30b-a3b")
 
 MAX_RETRIES = 5

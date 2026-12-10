@@ -91,3 +91,11 @@ def test_a_result_that_is_not_one_number_is_not_saved(toolbox, monkeypatch):
     assert "Set result to one number" in result
     with db.get_session() as session:
         assert session.exec(select(Claim)).all() == []
+
+
+def test_numbers_typed_into_the_code_are_refused(toolbox):
+    args = {"inputs": {"revenue": "xbrl revenue FY27Q2 standalone"}, "statement": "s", "metric_label": "m",
+            "period": "FY27Q2"}
+    typed = run_tool(toolbox, "run_python", args | {"code": "result = inputs['revenue'] - 1234.5"})
+    assert "pass numbers through inputs" in typed
+    assert "syntax error" in run_tool(toolbox, "run_python", args | {"code": "result = ("})

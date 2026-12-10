@@ -9,15 +9,21 @@ class FakeRateLimit(openai.RateLimitError):
         pass
 
 
+class FakeServerBusy(openai.InternalServerError):
+    def __init__(self):
+        pass
+
+
 class FakeCompletions:
     def __init__(self, fail_times=0):
         self.calls = 0
         self.fail_times = fail_times
+        self.error = FakeRateLimit
 
     def create(self, **kwargs):
         self.calls += 1
         if self.calls <= self.fail_times:
-            raise FakeRateLimit()
+            raise self.error()
         return openai.types.chat.ChatCompletion(
             id="x",
             object="chat.completion",
@@ -71,3 +77,10 @@ def test_retries_after_rate_limit(fake):
     assert result["content"] == "hello"
     assert fake.calls == 3
     assert '"seconds_rate_limited": 120' in config.LLM_LOG.read_text()
+
+
+def test_waits_longer_each_time_the_server_is_busy(fake):
+    fake.fail_times = 2
+    fake.error = FakeServerBusy
+    llm.call_llm("groq", "m", MESSAGES)
+    assert '"seconds_rate_limited": 45' in config.LLM_LOG.read_text()

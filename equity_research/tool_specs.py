@@ -16,16 +16,18 @@ TOOL_SPECS = [
     spec("read_page", "Read one page of a document. Tables are shown row by row.",
          {"document_id": INTEGER, "page": INTEGER}, ["document_id", "page"]),
     spec("search_pages", "Keyword search over this company's pages. Returns the best pages with a snippet. "
-         "doc_type can be results, presentation, transcript or annual_report.",
-         {"query": TEXT, "doc_type": TEXT}, ["query"]),
+         "doc_type can be results, presentation, transcript or annual_report. period, like FY27Q2, keeps only "
+         "that period's documents.",
+         {"query": TEXT, "doc_type": TEXT, "period": TEXT}, ["query"]),
     spec("get_xbrl_fact", "Get a checked figure from the company's XBRL filing, in crore. Metrics: revenue, "
          "other_income, total_expenses, profit_before_exceptional, exceptional_items, profit_before_tax, tax, "
          "profit_continuing, profit_discontinued, share_of_associates, net_profit.",
          {"metric": TEXT, "period": TEXT, "basis": TEXT}, ["metric", "period", "basis"]),
-    spec("calculate", "Do maths in code. pct_change: change from a (old) to b (new) in %. diff: a - b. "
-         "ratio: a / b. margin and share: a / b in %. sum: a + b.",
+    spec("calculate", "Do one calculation in code on saved facts. a and b must each be a saved claim ('claim 12') "
+         "or a checked XBRL fact ('xbrl net_profit FY27Q2 consolidated'). pct_change: change from a (old) to b "
+         "(new) in %. diff: a - b. ratio: a / b. margin and share: a / b in %. sum: a + b.",
          {"op": {"type": "string", "enum": ["pct_change", "diff", "ratio", "margin", "share", "sum"]},
-          "a": NUMBER, "b": NUMBER}, ["op", "a", "b"]),
+          "a": TEXT, "b": TEXT}, ["op", "a", "b"]),
     spec("write_claim", "Save a fact you found. The quote must be copied exactly from the cited page, and a "
          "numeric value must appear in the quote as written. Use not_disclosed when the filings do not say.",
          {"kind": {"type": "string", "enum": ["numeric", "range", "categorical", "quote", "not_disclosed"]},
@@ -42,5 +44,6 @@ TOOL_SPECS = [
          ["code", "inputs", "statement", "metric_label", "period"]),
     spec("add_lead", "Note something worth following up, and where to look for it.",
          {"description": TEXT, "where_to_look": TEXT}, ["description", "where_to_look"]),
-    spec("finish", "End the investigation with a short summary of what you found.", {"summary": TEXT}, ["summary"]),
+    spec("finish", "End the investigation with a short summary of what you found. Put no numbers in it; refer "
+         "to your claims instead, like 'see claim 3'.", {"summary": TEXT}, ["summary"]),
 ]

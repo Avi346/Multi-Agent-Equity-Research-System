@@ -5,7 +5,7 @@ from equity_research import db
 from equity_research.db import Claim, Run
 from equity_research.search import build_index, search
 from equity_research.tool_specs import TOOL_SPECS
-from equity_research.tools import TOOLS, is_done, quote_on_page, run_tool
+from equity_research.tools import TOOLS, compute, is_done, quote_on_page, run_tool
 
 
 def numeric_claim(**changes):
@@ -33,6 +33,7 @@ def test_a_good_claim_is_normalised_and_saved(toolbox):
 def test_a_quote_that_is_not_on_the_page_is_rejected(toolbox):
     result = run_tool(toolbox, "write_claim", numeric_claim(quote="Revenue from sales grew strongly 14,687.43"))
     assert "not on page 1" in result
+    assert 'Closest text on the page: "Revenue from operations 14,687.43 12,500.10' in result
     assert saved_claims() == []
 
 
@@ -42,18 +43,55 @@ def test_a_value_that_is_not_in_its_quote_is_rejected(toolbox):
     assert saved_claims() == []
 
 
-def test_quote_matching_forgives_spacing_but_not_a_changed_number():
-    page = ["Revenue from\n operations   14,687.43 crore in Q2"]
-    assert quote_on_page("revenue from operations 14687.43", page)
-    assert quote_on_page("Revenue form operations 14,687.43", page)
-    assert not quote_on_page("Revenue from operations 14,887.43", page)
+def test_quote_matching_forgives_layout_but_not_changed_words_or_numbers():
+    page = ["Net pro\ufb01t from opera- tions\n increased   to 14,687.43 crore in Q2"]
+    assert quote_on_page("net profit from operations increased to 14687.43", page)
+    assert not quote_on_page("Net profit from operations decreased to 14,687.43", page)
+    assert not quote_on_page("Net profit from operations increased to 14,887.43", page)
 
 
-def test_negative_numbers_in_brackets_and_lakh_units(toolbox):
-    claim = numeric_claim(quote="Net profit for the period (1,203.50)", value=-1203.5, unit="lakh")
-    assert "saved" in run_tool(toolbox, "write_claim", claim)
+def test_the_sign_must_match_brackets_on_the_page(toolbox):
+    quote = "Net profit for the period (1,203.50)"
+    assert "not in the quote" in run_tool(toolbox, "write_claim", numeric_claim(quote=quote, value=1203.5, statement="Net loss"))
+    assert "saved" in run_tool(toolbox, "write_claim", numeric_claim(quote=quote, value=-1203.5, unit="lakh",
+                                                                       statement="Net loss"))
     assert saved_claims()[0].value == pytest.approx(-12.035)
     assert saved_claims()[0].unit == "crore"
+
+
+def test_numbers_in_the_statement_must_be_in_the_quote(toolbox):
+    made_up = numeric_claim(statement="Revenue was 14,687.43 crore, up 21% in FY27Q2")
+    assert "not in the quote (21)" in run_tool(toolbox, "write_claim", made_up)
+    honest = numeric_claim(statement="Revenue for Q2 FY27 was 14,687.43 crore against 12,500.10 crore",
+                           quote="Revenue from operations 14,687.43 12,500.10")
+    assert "saved" in run_tool(toolbox, "write_claim", honest)
+    gap = {"kind": "not_disclosed", "statement": "Margin of 15% is not disclosed for FY27Q2",
+           "metric_label": "EBITDA margin", "period": "FY27Q2"}
+    assert "not in the quote (15)" in run_tool(toolbox, "write_claim", gap)
+
+
+def test_a_dash_counts_as_zero(toolbox):
+    claim = numeric_claim(quote="Exceptional items - -", value=0, metric_label="exceptional items",
+                          statement="No exceptional items")
+    assert "saved" in run_tool(toolbox, "write_claim", claim)
+
+
+def test_only_money_amounts_are_turned_into_crore(toolbox):
+    run_tool(toolbox, "write_claim", numeric_claim(quote="Basic EPS (Rs) 12.50", value=12.5, unit="Rs",
+                                                   statement="Basic EPS"))
+    run_tool(toolbox, "write_claim", numeric_claim(quote="Vehicles sold 64.69 lakh units", value=64.69,
+                                                   unit="lakh units", statement="Vehicles sold"))
+    units = []
+    for claim in saved_claims():
+        units.append((claim.value, claim.unit))
+    assert units == [(12.5, "Rs"), (64.69, "lakh units")]
+
+
+def test_found_with_keeps_how_the_page_was_first_found(toolbox):
+    run_tool(toolbox, "search_pages", {"query": "revenue from operations"})
+    run_tool(toolbox, "read_page", {"document_id": 1, "page": 1})
+    run_tool(toolbox, "write_claim", numeric_claim())
+    assert saved_claims()[0].found_with == "search_pages"
 
 
 def test_not_disclosed_needs_no_quote_but_others_need_their_fields(toolbox):
@@ -64,15 +102,31 @@ def test_not_disclosed_needs_no_quote_but_others_need_their_fields(toolbox):
     assert "period" in run_tool(toolbox, "write_claim", numeric_claim(period="sometime"))
 
 
-def test_calculator():
-    assert TOOLS["calculate"]({}, "pct_change", 100, 125) == "pct_change(100, 125) = 25.0"
-    assert TOOLS["calculate"]({}, "pct_change", -50, -25) == "pct_change(-50, -25) = 50.0"
-    assert TOOLS["calculate"]({}, "diff", 10, 4) == "diff(10, 4) = 6"
-    assert TOOLS["calculate"]({}, "ratio", 1, 3) == "ratio(1, 3) = 0.3333"
-    assert TOOLS["calculate"]({}, "margin", 25, 200) == "margin(25, 200) = 12.5"
-    assert TOOLS["calculate"]({}, "sum", 1.5, 2) == "sum(1.5, 2) = 3.5"
-    assert "zero" in TOOLS["calculate"]({}, "ratio", 1, 0)
-    assert "Unknown op" in TOOLS["calculate"]({}, "power", 2, 3)
+def test_calculator_maths():
+    assert compute("pct_change", 100, 125) == 25.0
+    assert compute("diff", 10, 4) == 6
+    assert compute("ratio", 1, 3) == 0.3333
+    assert compute("margin", 25, 200) == 12.5
+    assert compute("sum", 1.5, 2) == 3.5
+    for op, a, b in [("ratio", 1, 0), ("pct_change", 0, 5), ("pct_change", -50, -25), ("power", 2, 3)]:
+        with pytest.raises(ValueError):
+            compute(op, a, b)
+
+
+def test_calculate_only_works_on_saved_facts(toolbox):
+    assert "Not calculated" in run_tool(toolbox, "calculate", {"op": "diff", "a": "100", "b": "4"})
+    result = run_tool(toolbox, "calculate", {"op": "pct_change", "a": "xbrl revenue FY27Q1 standalone",
+                                             "b": "xbrl revenue FY27Q2 standalone"})
+    assert "= 22.3953" in result
+    assert toolbox["calculations"][0]["result"] == 22.3953
+
+
+def test_finish_summary_must_not_contain_numbers(toolbox):
+    assert "Not finished" in run_tool(toolbox, "finish", {"summary": "Profit rose 41% in FY27Q2."})
+    assert not toolbox["finished"]
+    assert "Not finished" in run_tool(toolbox, "finish", {"summary": "Profit was 1,860.55 crore, see claim 1."})
+    summary = "Profit rose in Q2 and H1 FY27 versus FY26Q2 (claims 1, 2 and 3; claims 10\u201313; see claim 4)."
+    assert run_tool(toolbox, "finish", {"summary": summary}).startswith("Investigation finished")
 
 
 def test_one_company_cannot_see_another_companys_documents(toolbox):
@@ -90,18 +144,27 @@ def test_search_only_returns_this_companys_pages(toolbox):
     assert "No pages matched" in run_tool(toolbox, "search_pages", {"query": "secret tvs"})
 
 
+def test_search_can_keep_one_period(toolbox):
+    assert "[doc 3 page 1]" in run_tool(toolbox, "search_pages", {"query": "one-off gain"})
+    assert "No pages matched" in run_tool(toolbox, "search_pages", {"query": "one-off gain", "period": "Q2 FY27"})
+
+
 def test_tree_and_xbrl_tools(toolbox):
     assert "[node 1] Results (pages 1-1)" in run_tool(toolbox, "navigate_tree", {"document_id": 1})
     result = run_tool(toolbox, "get_xbrl_fact", {"metric": "revenue", "period": "Q2 FY27", "basis": "Standalone"})
     assert "14687.43 crore (checks passed)" in result
 
 
-def test_budget_stops_at_zero(toolbox):
-    toolbox["calls_left"] = 2
-    assert run_tool(toolbox, "list_documents", {}).endswith("(tool calls left: 1)")
+def test_budget_stops_at_zero_but_finish_is_free(toolbox):
+    toolbox["calls_left"] = 5
+    assert run_tool(toolbox, "list_documents", {}).endswith("(tool calls left: 4)")
+    assert "left: 3. Save your remaining claims now, then call finish." in run_tool(toolbox, "list_documents", {})
+    run_tool(toolbox, "list_documents", {})
+    run_tool(toolbox, "list_documents", {})
     assert run_tool(toolbox, "no_such_tool", {}).endswith("(tool calls left: 0)")
     assert is_done(toolbox)
-    assert run_tool(toolbox, "list_documents", {}) == "Budget used up. No more tool calls."
+    assert run_tool(toolbox, "list_documents", {}).startswith("Budget used up.")
+    assert run_tool(toolbox, "finish", {"summary": "done, see claim 1"}).startswith("Investigation finished")
     assert toolbox["calls_left"] == 0
 
 

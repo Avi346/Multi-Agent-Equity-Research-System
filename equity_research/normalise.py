@@ -128,3 +128,15 @@ def to_basis(text: str) -> str | None:
     if standalone and not consolidated:
         return "standalone"
     return None
+
+
+def money_scale(unit: str) -> float | None:
+    words = unit.lower()
+    for pattern, factor in UNITS:
+        if re.search(pattern, words):
+            rest = re.sub(pattern, " ", words)
+            rest = re.sub(r"₹|\brs\b|\brupees?\b|\binr\b|\bin\b", " ", rest)
+            if re.sub(r"[^a-z]+", "", rest) == "":
+                return factor
+            return None
+    return None

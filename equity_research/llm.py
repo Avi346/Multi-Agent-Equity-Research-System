@@ -11,6 +11,7 @@ from equity_research import config
 _clients = {}
 _limits = {name: threading.Semaphore(p["max_concurrent"]) for name, p in config.PROVIDERS.items()}
 _log_lock = threading.Lock()
+SERVER_BUSY_WAIT = 15
 
 
 def get_client(provider: str) -> openai.OpenAI:
@@ -65,7 +66,12 @@ def call_llm(
             except (openai.RateLimitError, openai.APIConnectionError, openai.InternalServerError) as error:
                 if attempt == config.MAX_RETRIES - 1:
                     raise
-                sleep_for = 60 if isinstance(error, openai.RateLimitError) else 2**attempt
+                if isinstance(error, openai.RateLimitError):
+                    sleep_for = 60
+                elif isinstance(error, openai.InternalServerError):
+                    sleep_for = SERVER_BUSY_WAIT * (attempt + 1)
+                else:
+                    sleep_for = 2**attempt
                 time.sleep(sleep_for)
                 waited += sleep_for
 

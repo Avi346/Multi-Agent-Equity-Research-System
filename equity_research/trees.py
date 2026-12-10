@@ -254,9 +254,9 @@ def has_figures(text: str) -> bool:
 
 def summarise_section(text: str) -> str:
     messages = [{"role": "user", "content": SUMMARY_PROMPT + "\n\n" + text}]
-    provider, model = config.SUMMARY_MODEL
-    no_thinking = {"chat_template_kwargs": {"enable_thinking": False}}
-    reply = llm.call_llm(provider, model, messages, agent="summary", extra_body=no_thinking)
+    provider, model = config.SMALL_MODEL
+    settings = {"reasoning_effort": "low", "max_completion_tokens": 2000}
+    reply = llm.call_llm(provider, model, messages, agent="summary", extra_body=settings)
     summary = " ".join((reply["content"] or "").replace("*", "").split())
     # summaries are only for finding sections, so a figure in one must never be used as a fact
     if has_figures(summary):
