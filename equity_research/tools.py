@@ -1,9 +1,11 @@
+import json
+import math
 import re
 from difflib import SequenceMatcher
 
 from sqlmodel import select
 
-from equity_research import db, normalise, search
+from equity_research import db, normalise, sandbox, search
 from equity_research.db import Claim, Document, Page, Run, TreeNode, XbrlFact
 
 READ_CHARS = 6000
@@ -283,6 +285,57 @@ def write_claim(toolbox: dict, kind: str, statement: str, metric_label: str, per
     return f"Claim {claim_id} saved, waiting for verification."
 
 
+USABLE_CLAIM_STATUSES = ["pending", "verified"]
+
+
+def input_value(session, toolbox: dict, reference: str) -> tuple[float | None, str]:
+    words = reference.split()
+    if len(words) == 2 and words[0] == "claim" and words[1].isdigit():
+        claim = session.get(Claim, int(words[1]))
+        if claim is None or claim.run_id != toolbox["run_id"] or claim.company != toolbox["company"]:
+            return None, f"{reference} is not one of this investigation's claims."
+        if claim.status not in USABLE_CLAIM_STATUSES or claim.value is None:
+            return None, f"{reference} has no usable value."
+        return claim.value, ""
+    if len(words) == 4 and words[0] == "xbrl":
+        fact = session.exec(select(XbrlFact).where(XbrlFact.company == toolbox["company"],
+                                                   XbrlFact.metric == words[1], XbrlFact.period == words[2],
+                                                   XbrlFact.basis == words[3])).first()
+        if fact is None or not fact.checks_passed:
+            return None, f"{reference} is not a checked XBRL fact."
+        return fact.value_crore, ""
+    return None, f"'{reference}' should look like 'claim 12' or 'xbrl revenue FY27Q2 consolidated'."
+
+
+def run_python(toolbox: dict, code: str, inputs: dict, statement: str, metric_label: str, period: str,
+               unit: str = "", basis: str = "") -> str:
+    if not isinstance(inputs, dict):
+        return "Not run: inputs must map names to references, like {\"q2\": \"claim 12\"}."
+    values = {}
+    with db.get_session() as session:
+        for name, reference in inputs.items():
+            value, reason = input_value(session, toolbox, str(reference))
+            if reason:
+                return f"Not run: {reason}"
+            values[name] = value
+    outcome = sandbox.run_python(code, values)
+    if not outcome["ok"]:
+        return f"The code failed: {outcome['error']}\n{outcome['stdout']}"
+    result = outcome["result"]
+    if isinstance(result, bool) or not isinstance(result, int | float) or not math.isfinite(result):
+        return f"Output:\n{outcome['stdout']}\nresult = {result!r}. Set result to one number to save it as a claim."
+    with db.get_session() as session:
+        claim = Claim(run_id=toolbox["run_id"], company=toolbox["company"], kind="numeric", statement=statement,
+                      metric_label=metric_label, value=result, unit=unit or None,
+                      period=normalise.to_period(period, company_fy_end(toolbox["company"])) or period,
+                      basis=normalise.to_basis(basis), source="computed",
+                      code=f"# inputs: {json.dumps(inputs)}\n{code}")
+        session.add(claim)
+        session.commit()
+        claim_id = claim.id
+    return f"result = {result}. Saved as computed claim {claim_id}.\n{outcome['stdout']}"
+
+
 def add_lead(toolbox: dict, description: str, where_to_look: str) -> str:
     with db.get_session() as session:
         run = session.get(Run, toolbox["run_id"])
@@ -309,6 +362,7 @@ TOOLS = {
     "get_xbrl_fact": get_xbrl_fact,
     "calculate": calculate,
     "write_claim": write_claim,
+    "run_python": run_python,
     "add_lead": add_lead,
     "finish": finish,
 }

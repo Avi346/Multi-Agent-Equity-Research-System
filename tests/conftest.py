@@ -1,0 +1,30 @@
+import pytest
+from sqlmodel import Session, SQLModel, create_engine
+
+from equity_research import db
+from equity_research.db import Document, Page, Run, TreeNode, XbrlFact
+from equity_research.tools import make_tools
+
+RESULTS_PAGE = ("Statement of standalone financial results for the quarter ended 30.09.2026\n"
+                "Revenue from operations 14,687.43 12,500.10\n"
+                "Net profit for the period (1,203.50) 980.00")
+
+
+@pytest.fixture
+def toolbox(monkeypatch):
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    monkeypatch.setattr(db, "engine", engine)
+    with Session(engine) as session:
+        session.add(Run(id=1, question="q"))
+        session.add(Document(id=1, company="hero", sector="autos", fy_end="March", period="FY27Q2",
+                             doc_type="results", path="hero.pdf", num_pages=1))
+        session.add(Document(id=2, company="tvsmotor", sector="autos", fy_end="March", period="FY27Q2",
+                             doc_type="results", path="tvs.pdf", num_pages=1))
+        session.add(Page(document_id=1, page_number=1, text=RESULTS_PAGE))
+        session.add(Page(document_id=2, page_number=1, text="Revenue from operations 9,999.00 secret tvs ebitda"))
+        session.add(TreeNode(id=1, document_id=1, title="Results", level=1, page_start=1, page_end=1))
+        session.add(XbrlFact(company="hero", period="FY27Q2", basis="standalone", metric="revenue",
+                             value_crore=14687.43))
+        session.commit()
+    return make_tools("hero", run_id=1, budget=20)

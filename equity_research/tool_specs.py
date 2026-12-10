@@ -33,6 +33,13 @@ TOOL_SPECS = [
           "document_id": INTEGER, "page": INTEGER, "quote": TEXT,
           "value": NUMBER, "value_low": NUMBER, "value_high": NUMBER, "unit": TEXT, "label": TEXT},
          ["kind", "statement", "metric_label", "period"]),
+    spec("run_python", "Run Python for an analysis that needs more than one calculation. Your code gets a dict "
+         "called inputs and must set result to one number. Each input must be a saved claim ('claim 12') or a "
+         "checked XBRL fact ('xbrl revenue FY27Q2 consolidated'). No network or files. The result is saved as a "
+         "computed claim.",
+         {"code": TEXT, "inputs": {"type": "object", "additionalProperties": TEXT}, "statement": TEXT,
+          "metric_label": TEXT, "period": TEXT, "unit": TEXT, "basis": TEXT},
+         ["code", "inputs", "statement", "metric_label", "period"]),
     spec("add_lead", "Note something worth following up, and where to look for it.",
          {"description": TEXT, "where_to_look": TEXT}, ["description", "where_to_look"]),
     spec("finish", "End the investigation with a short summary of what you found.", {"summary": TEXT}, ["summary"]),
