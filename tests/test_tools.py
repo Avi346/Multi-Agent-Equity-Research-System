@@ -65,6 +65,8 @@ def test_numbers_in_the_statement_must_be_in_the_quote(toolbox):
     honest = numeric_claim(statement="Revenue for Q2 FY27 was 14,687.43 crore against 12,500.10 crore",
                            quote="Revenue from operations 14,687.43 12,500.10")
     assert "saved" in run_tool(toolbox, "write_claim", honest)
+    labels = numeric_claim(statement="In FY 2026-27 (year 2026-27) revenue was 14,687.43 crore")
+    assert "saved" in run_tool(toolbox, "write_claim", labels)
     gap = {"kind": "not_disclosed", "statement": "Margin of 15% is not disclosed for FY27Q2",
            "metric_label": "EBITDA margin", "period": "FY27Q2"}
     assert "not in the quote (15)" in run_tool(toolbox, "write_claim", gap)

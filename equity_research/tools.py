@@ -21,7 +21,7 @@ MINUS_SIGNS = "-\u2013\u2212"
 def make_tools(company: str, run_id: int, budget: int) -> dict:
     return {"company": company, "run_id": run_id, "calls_left": budget,
             "finished": False, "closing": False, "summary": "", "seen": {}, "index": None, "index_pages": [],
-            "calculations": [], "error": ""}
+            "calculations": [], "error": "", "pages_read": []}
 
 
 def own_document(session, toolbox: dict, document_id: int) -> Document | None:
@@ -66,6 +66,8 @@ def read_page(toolbox: dict, document_id: int, page: int) -> str:
         return f"Document {document_id} has no page {page}."
     # keep the first way the page was found, so a claim records whether search or the tree led to it
     toolbox["seen"].setdefault((document_id, page), "read_page")
+    if (document_id, page) not in toolbox["pages_read"]:
+        toolbox["pages_read"].append((document_id, page))
     text = row.tables_md or row.text
     if len(text) > READ_CHARS:
         text = text[:READ_CHARS] + "\n[page cut short]"
@@ -444,6 +446,7 @@ def add_lead(toolbox: dict, description: str, where_to_look: str) -> str:
 def without_labels(text: str) -> str:
     # claim ids, period labels and years are not figures
     text = re.sub(r"\bclaims?\s+\d+(\s*(,|and|&|to|-|\u2013)\s*\d+)*", " ", text)
+    text = re.sub(r"\b(19|20)\d{2}\s*[-\u2013/]\s*\d{2,4}\b", " ", text)
     text = re.sub(r"\bFY\s?'?\d{2,4}(Q[1-4]|H[12]|M9)?\b|\b(Q[1-4]|H[12]|9M|M9)\b", " ", text)
     return re.sub(r"\b(19|20)\d{2}\b", " ", text)
 

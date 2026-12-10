@@ -7,11 +7,20 @@ from langgraph.graph import END, START, StateGraph
 from sqlmodel import select
 
 from equity_research import config, db, llm
-from equity_research.db import XbrlFact
+from equity_research.db import Claim, XbrlFact
 from equity_research.tool_specs import TOOL_SPECS
 from equity_research.tools import compute, make_tools, run_tool
 
 OTHER_BASIS = {"consolidated": "standalone", "standalone": "consolidated"}
+SKILLS_BY_TYPE = {
+    "A": ["reading_results_tables", "units_and_periods", "standalone_vs_consolidated", "finding_one_offs"],
+    "B": ["reading_results_tables", "units_and_periods", "standalone_vs_consolidated"],
+    None: ["units_and_periods", "standalone_vs_consolidated"],
+}
+COMPACT_AT_CHARS = 30000
+HARD_LIMIT_CHARS = 60000
+KEEP_FULL_RESULTS = 2
+START_MESSAGE = "Start the investigation."
 
 
 def xbrl_value(session, company: str, metric: str, period: str, basis: str) -> float | None:
@@ -102,12 +111,80 @@ class InvestigatorState(TypedDict):
     trace: list[dict]
 
 
-def investigator_prompt(company: str, tasks: list[str]) -> str:
+def load_skills(question_type: str | None) -> str:
+    texts = []
+    for name in SKILLS_BY_TYPE[question_type]:
+        texts.append((config.ROOT_DIR / "skills" / f"{name}.md").read_text(encoding="utf-8").strip())
+    return "\n\n".join(texts)
+
+
+def investigator_prompt(company: str, tasks: list[str], question_type: str | None = None) -> str:
     template = (config.ROOT_DIR / "prompts" / "investigator.md").read_text(encoding="utf-8")
     task_lines = []
     for number, task in enumerate(tasks, start=1):
         task_lines.append(f"{number}. {task}")
-    return template.replace("{company}", company).replace("{tasks}", "\n".join(task_lines))
+    prompt = template.replace("{company}", company).replace("{tasks}", "\n".join(task_lines))
+    return prompt + "\n\n# Guides\n\n" + load_skills(question_type)
+
+
+def history_chars(messages: list[dict]) -> int:
+    total = 0
+    for message in messages:
+        total += len(message.get("content") or "")
+    return total
+
+
+def notes_so_far(toolbox: dict) -> str:
+    with db.get_session() as session:
+        claims = session.exec(select(Claim).where(Claim.run_id == toolbox["run_id"],
+                                                  Claim.company == toolbox["company"])).all()
+    lines = ["Notes so far (written by code; older tool results above were shortened):"]
+    for claim in claims:
+        lines.append(f"- claim {claim.id}: {claim.metric_label}, {claim.period}, {claim.basis or 'basis not given'}, "
+                     f"value {claim.value} {claim.unit or ''} (doc {claim.document_id} page {claim.page})")
+    pages = []
+    for document_id, page in toolbox["pages_read"]:
+        pages.append(f"doc {document_id} page {page}")
+    lines.append("Pages already read: " + (", ".join(pages) or "none"))
+    return "\n".join(lines)
+
+
+def shorten(message: dict) -> dict:
+    first_line = message["content"].splitlines()[0][:120]
+    # the tool_call_id must stay: the API needs every tool request to have its answer
+    return {"role": "tool", "tool_call_id": message["tool_call_id"],
+            "content": f"{first_line} [shortened to save space; call the tool again if you need it]"}
+
+
+def last_claim_position(messages: list[dict]) -> int:
+    last = 0
+    for position, message in enumerate(messages):
+        for call in message.get("tool_calls") or []:
+            if call["function"]["name"] == "write_claim":
+                last = position
+    return last
+
+
+def compact(messages: list[dict], toolbox: dict) -> list[dict]:
+    if history_chars(messages) <= COMPACT_AT_CHARS:
+        return messages
+    tool_positions = []
+    for position, message in enumerate(messages):
+        if message["role"] == "tool" and len(message["content"]) > 300:
+            tool_positions.append(position)
+    recent = tool_positions[-KEEP_FULL_RESULTS:]
+    # pages read since the last saved claim are probably about to be quoted, so keep them unless the
+    # history is far too long
+    keep_unsaved = history_chars(messages) <= HARD_LIMIT_CHARS
+    since_last_claim = last_claim_position(messages)
+    compacted = []
+    for position, message in enumerate(messages):
+        unsaved = position > since_last_claim
+        if position in tool_positions and position not in recent and not (unsaved and keep_unsaved):
+            message = shorten(message)
+        compacted.append(message)
+    compacted[1] = {"role": "user", "content": START_MESSAGE + "\n\n" + notes_so_far(toolbox)}
+    return compacted
 
 
 def assistant_message(reply: dict) -> dict:
@@ -125,16 +202,18 @@ def assistant_message(reply: dict) -> dict:
 def llm_step(state: InvestigatorState) -> dict:
     provider, model = config.MAIN_MODEL
     toolbox = state["toolbox"]
+    messages = compact(state["messages"], toolbox)
     try:
-        reply = llm.call_llm(provider, model, state["messages"], tools=TOOL_SPECS,
+        reply = llm.call_llm(provider, model, messages, tools=TOOL_SPECS,
                              run_id=str(toolbox["run_id"]), agent=f"investigator:{toolbox['company']}")
     except openai.APIError as error:
         # the provider gave up after all retries: stop this agent but keep its claims and trace
         toolbox["error"] = f"{type(error).__name__}: {error}"
         return {"trace": state["trace"] + [{"step": "error", "error": toolbox["error"]}]}
     message = assistant_message(reply)
-    step = {"step": "llm", "text": message["content"], "tool_calls": message.get("tool_calls", [])}
-    return {"messages": state["messages"] + [message], "trace": state["trace"] + [step]}
+    step = {"step": "llm", "text": message["content"], "tool_calls": message.get("tool_calls", []),
+            "history_chars": history_chars(messages)}
+    return {"messages": messages + [message], "trace": state["trace"] + [step]}
 
 
 def tool_step(state: InvestigatorState) -> dict:
@@ -195,10 +274,11 @@ def save_trace(run_id: int, company: str, trace: list[dict]) -> Path:
     return path
 
 
-def investigator(company: str, tasks: list[str], run_id: int, budget: int = 20) -> dict:
+def investigator(company: str, tasks: list[str], run_id: int, budget: int = 20,
+                 question_type: str | None = None) -> dict:
     toolbox = make_tools(company, run_id, budget)
-    messages = [{"role": "system", "content": investigator_prompt(company, tasks)},
-                {"role": "user", "content": "Start the investigation."}]
+    messages = [{"role": "system", "content": investigator_prompt(company, tasks, question_type)},
+                {"role": "user", "content": START_MESSAGE}]
     # each llm turn plus each tool turn is one graph step, so allow two per tool call and some slack
     limit = 2 * budget + 12
     final = build_investigator().invoke({"toolbox": toolbox, "messages": messages, "trace": []},

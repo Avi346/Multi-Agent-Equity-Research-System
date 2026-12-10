@@ -1,4 +1,5 @@
 import json
+import shutil
 
 import httpx
 import openai
@@ -6,7 +7,12 @@ import pytest
 from sqlmodel import Session
 
 from equity_research import config, db, llm
-from equity_research.agents import investigator, structured_answer
+from equity_research.agents import (
+    compact,
+    investigator,
+    investigator_prompt,
+    structured_answer,
+)
 from equity_research.db import XbrlFact
 
 
@@ -67,9 +73,8 @@ def scripted_llm(replies, seen):
 
 @pytest.fixture
 def project_dir(tmp_path, monkeypatch):
-    (tmp_path / "prompts").mkdir()
-    prompt = (config.ROOT_DIR / "prompts" / "investigator.md").read_text(encoding="utf-8")
-    (tmp_path / "prompts" / "investigator.md").write_text(prompt, encoding="utf-8")
+    shutil.copytree(config.ROOT_DIR / "prompts", tmp_path / "prompts")
+    shutil.copytree(config.ROOT_DIR / "skills", tmp_path / "skills")
     monkeypatch.setattr(config, "ROOT_DIR", tmp_path)
     return tmp_path
 
@@ -166,3 +171,53 @@ def test_a_provider_failure_stops_the_agent_but_keeps_its_work(toolbox, project_
     assert result["error"].startswith("APIConnectionError") and not result["finished"]
     trace = json.loads(result["trace_path"].read_text(encoding="utf-8"))
     assert trace[-1]["step"] == "error" and trace[1]["name"] == "list_documents"
+
+
+def test_skills_are_loaded_by_question_type(project_dir):
+    one_offs = investigator_prompt("hero", ["Find one-offs."], "A")
+    volumes = investigator_prompt("hero", ["Find volumes."], "B")
+    assert "## Finding one-time items" in one_offs and "## Reading results tables" in one_offs
+    assert "## Finding one-time items" not in volumes and "## Reading results tables" in volumes
+    assert "## Units and periods" in investigator_prompt("hero", ["Anything."])
+
+
+def long_history(pages):
+    messages = [{"role": "system", "content": "prompt"}, {"role": "user", "content": "Start the investigation."}]
+    for number in range(pages):
+        call = tool_call(f"c{number}", "read_page", f'{{"document_id": 1, "page": {number}}}')
+        messages.append({"role": "assistant", "content": "", "tool_calls": [call]})
+        messages.append({"role": "tool", "tool_call_id": f"c{number}",
+                         "content": f"Doc 1, page {number}:\n" + "Revenue 14,687.43 " * 600})
+    return messages
+
+
+def test_compaction_shortens_old_pages_and_keeps_the_rest(toolbox):
+    toolbox["pages_read"] = [(1, 0), (1, 1)]
+    messages = long_history(6)
+
+    compacted = compact(messages, toolbox)
+
+    assert len(compacted) == len(messages)
+    assert compacted[0] == messages[0]
+    assert "Pages already read: doc 1 page 0, doc 1 page 1" in compacted[1]["content"]
+    assert compacted[3]["content"].startswith("Doc 1, page 0: [shortened")
+    assert compacted[3]["tool_call_id"] == "c0"
+    assert compacted[-1] == messages[-1] and compacted[-3] == messages[-3]
+    assert compact(long_history(1), toolbox) == long_history(1)
+
+
+def test_pages_read_since_the_last_claim_are_kept_until_the_hard_limit(toolbox):
+    messages = long_history(2)
+    claim_call = tool_call("w", "write_claim", "{}")
+    messages.append({"role": "assistant", "content": "", "tool_calls": [claim_call]})
+    messages.append({"role": "tool", "tool_call_id": "w", "content": "Claim 1 saved."})
+    for message in long_history(3)[2:]:
+        messages.append(message)
+
+    compacted = compact(messages, toolbox)
+
+    assert compacted[3]["content"].endswith("call the tool again if you need it]")
+    assert compacted[5]["content"].endswith("call the tool again if you need it]")
+    assert compacted[9] == messages[9]
+    too_long = compact(messages[:6] + long_history(7)[2:], toolbox)
+    assert too_long[7]["content"].endswith("call the tool again if you need it]")
