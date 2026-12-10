@@ -130,11 +130,11 @@ def get_xbrl_fact(toolbox: dict, metric: str, period: str, basis: str) -> str:
     return f"XBRL {metric} {period} {basis}: {fact.value_crore} crore ({checks})"
 
 
-def calculate(toolbox: dict, op: str, a: float, b: float) -> str:
+def compute(op: str, a: float, b: float) -> float:
     if op in ["ratio", "margin", "share"] and b == 0:
-        return f"Cannot do {op}: dividing by zero."
+        raise ValueError(f"Cannot do {op}: dividing by zero.")
     if op == "pct_change" and a == 0:
-        return "Cannot do pct_change: the old value is zero."
+        raise ValueError("Cannot do pct_change: the old value is zero.")
     if op == "pct_change":
         result = (b - a) / abs(a) * 100
     elif op == "diff":
@@ -146,8 +146,15 @@ def calculate(toolbox: dict, op: str, a: float, b: float) -> str:
     elif op == "sum":
         result = a + b
     else:
-        return f"Unknown op {op}. Use pct_change, diff, ratio, margin, share or sum."
-    return f"{op}({a}, {b}) = {round(result, 4)}"
+        raise ValueError(f"Unknown op {op}. Use pct_change, diff, ratio, margin, share or sum.")
+    return round(result, 4)
+
+
+def calculate(toolbox: dict, op: str, a: float, b: float) -> str:
+    try:
+        return f"{op}({a}, {b}) = {compute(op, a, b)}"
+    except ValueError as error:
+        return str(error)
 
 
 REQUIRED_FIELDS = {
