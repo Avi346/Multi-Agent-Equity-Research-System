@@ -4,16 +4,29 @@ from sqlmodel import select
 
 from equity_research import db
 from equity_research.db import Claim, Run
-from equity_research.graph import run_research
+from equity_research.graph import resume_research, run_research
 
 QUESTION = "How much of the change in net profit in FY27Q2 came from one-off items?"
 COMPANIES = ["hero", "indiacem", "jupiter"]
 PERIODS = ["FY26Q2", "FY27Q2"]
 
 
-def main(total_budget: int) -> None:
+def print_retry(retry: dict) -> None:
+    print(f"  retry: {len(retry['claims'])} claims, calls={retry['calls_used']}/{retry['budget']}")
+    for outcome in retry["outcomes"]:
+        print(f"    claim {outcome['claim']}: {outcome['action']}, was {outcome['old_value']}, verifier read "
+              f"{outcome['verifier_value']}, new claim {outcome['new_claim']} = {outcome['new_value']}, "
+              f"now {outcome['status']}")
+    checked = retry["verification"]
+    print(f"  second check: {checked['questions']} questions, results={checked['counts']}")
+
+
+def main(total_budget: int, resume_id: int | None) -> None:
     db.create_db()
-    result = run_research(QUESTION, COMPANIES, PERIODS, total_budget, question_type="A")
+    if resume_id is None:
+        result = run_research(QUESTION, COMPANIES, PERIODS, total_budget, question_type="A")
+    else:
+        result = resume_research(resume_id)
     print(f"run {result['run_id']}")
     if result["error"]:
         print(f"stopped: {result['error']}")
@@ -21,20 +34,19 @@ def main(total_budget: int) -> None:
     for company, entry in result["plan"]["companies"].items():
         print(f"plan {company}: budget {entry['budget']}, {len(entry['tasks'])} tasks")
     for item in result["results"]:
-        error = "none"
-        if item["error"]:
-            error = item["error"]
-        print(f"{item['company']}: finished={item['finished']} calls={item['calls_used']}/{item['budget']} "
-              f"error={error}")
+        print(f"{item['company']}: finished={item['finished']} calls={item['calls_used']}/{item['budget']}")
+        for problem in item["errors"]:
+            print(f"  error in {problem['stage']}: {problem['error'].splitlines()[0]}")
         checked = item["verification"]
         if checked is not None:
-            verifier_error = "none"
-            if checked["error"]:
-                verifier_error = checked["error"]
             print(f"  verifier: {checked['questions']} questions, calls={checked['calls_used']}, "
-                  f"results={checked['counts']}, error={verifier_error}")
+                  f"results={checked['counts']}")
+        retry = item["retry"]
+        if retry is not None:
+            print_retry(retry)
     with db.get_session() as session:
-        print("status:", session.get(Run, result["run_id"]).status)
+        run = session.get(Run, result["run_id"])
+        print("status:", run.status, "incomplete:", run.incomplete)
         claims = session.exec(select(Claim).where(Claim.run_id == result["run_id"])).all()
         for claim in claims:
             unit = ""
@@ -47,7 +59,11 @@ def main(total_budget: int) -> None:
 
 
 if __name__ == "__main__":
+    # python scripts/run_research.py [total_budget]   or   python scripts/run_research.py --resume RUN_ID
     total_budget = 60
-    if len(sys.argv) > 1:
+    resume_id = None
+    if len(sys.argv) > 2 and sys.argv[1] == "--resume":
+        resume_id = int(sys.argv[2])
+    elif len(sys.argv) > 1:
         total_budget = int(sys.argv[1])
-    main(total_budget)
+    main(total_budget, resume_id)

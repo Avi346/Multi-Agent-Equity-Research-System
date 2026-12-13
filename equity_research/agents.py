@@ -36,6 +36,11 @@ MIN_COMPANY_BUDGET = 5
 # a task needs at least one read and one claim, and a third of the budget is kept for claims
 CALLS_PER_TASK = 3
 PLAN_ATTEMPTS = 2
+SAVING_TOOLS = ["write_claim", "answer", "revise_claim", "recompute_claim", "keep_claim"]
+# the retry budget is set by code, like the verifier's: enough to read two pages and decide, per claim
+RETRY_BASE_CALLS = 2
+RETRY_CALLS_PER_CLAIM = 3
+RETRY_SKILLS = ["reading_results_tables", "units_and_periods", "standalone_vs_consolidated"]
 
 
 def xbrl_value(session, company: str, metric: str, period: str, basis: str) -> float | None:
@@ -126,11 +131,15 @@ class InvestigatorState(TypedDict):
     trace: list[dict]
 
 
-def load_skills(question_type: str | None) -> str:
+def skill_texts(names: list[str]) -> str:
     texts = []
-    for name in SKILLS_BY_TYPE[question_type]:
+    for name in names:
         texts.append((config.ROOT_DIR / "skills" / f"{name}.md").read_text(encoding="utf-8").strip())
     return "\n\n".join(texts)
+
+
+def load_skills(question_type: str | None) -> str:
+    return skill_texts(SKILLS_BY_TYPE[question_type])
 
 
 def investigator_prompt(company: str, tasks: list[str], question_type: str | None = None) -> str:
@@ -171,7 +180,7 @@ def notes_so_far(toolbox: dict) -> str:
             unit = claim.unit
             if unit is None:
                 unit = ""
-            lines.append(f"- claim {claim.id}: {claim.metric_label}, {claim.period}, "
+            lines.append(f"- claim {claim.id} ({claim.status}): {claim.metric_label}, {claim.period}, "
                          f"{basis}, value {claim.value} {unit} "
                          f"(doc {claim.document_id} page {claim.page})")
     lines.append("Pages already read: " + pages_read_text(toolbox))
@@ -192,7 +201,7 @@ def last_claim_position(messages: list[dict]) -> int:
         if not calls:
             continue
         for call in calls:
-            if call["function"]["name"] in ["write_claim", "answer"]:
+            if call["function"]["name"] in SAVING_TOOLS:
                 last = position
     return last
 
@@ -308,7 +317,9 @@ def build_investigator():
     graph.add_edge("closing", "llm")
     graph.add_conditional_edges("llm", after_llm)
     graph.add_conditional_edges("tools", after_tools)
-    return graph.compile()
+    # no checkpoints inside an agent: a stopped company job starts again from a clean slate,
+    # and its toolbox (with the search index) is not saved after every call
+    return graph.compile(checkpointer=False)
 
 
 def save_trace(run_id: int, name: str, trace: list[dict]) -> Path:
@@ -335,6 +346,59 @@ def investigator(company: str, tasks: list[str], run_id: int, budget: int = 20,
     trace_path = save_trace(run_id, company, trace)
     return {"summary": toolbox["summary"], "calls_used": budget - toolbox["calls_left"],
             "finished": toolbox["finished"], "error": toolbox["error"], "trace_path": trace_path}
+
+
+def claim_reading(claim: Claim) -> str:
+    unit = claim.unit
+    if unit is None:
+        unit = ""
+    if claim.kind == "not_disclosed":
+        return "that it is not disclosed"
+    if claim.kind == "range":
+        return f"{claim.value_low} to {claim.value_high} {unit}"
+    if claim.kind == "categorical":
+        return f"'{claim.label}'"
+    return f"{claim.value} {unit}"
+
+
+def retry_line(claim: Claim) -> str:
+    basis = claim.basis
+    if not basis:
+        basis = "basis not given"
+    line = f"- claim {claim.id}: {claim.metric_label}, {claim.period}, {basis}. "
+    if claim.source == "computed":
+        code_lines = []
+        for code_line in claim.code.splitlines():
+            code_lines.append("    " + code_line)
+        line += f"A computed claim: you got {claim_reading(claim)} from this code:\n" + "\n".join(code_lines)
+        line += f"\n  The check: {claim.verifier_note}."
+        return line
+    line += f"You saved {claim_reading(claim)}"
+    if claim.document_id is not None:
+        line += f", from doc {claim.document_id} page {claim.page}, quoting \"{claim.quote}\""
+    return line + f". The check: {claim.verifier_note}."
+
+
+def retry_prompt(company: str, claim_ids: list[int]) -> str:
+    # the investigator sees what the verifier found; the verifier never sees the investigator's work
+    lines = []
+    with db.get_session() as session:
+        for claim_id in claim_ids:
+            lines.append(retry_line(session.get(Claim, claim_id)))
+    template = (config.ROOT_DIR / "prompts" / "retry.md").read_text(encoding="utf-8")
+    prompt = template.replace("{company}", company).replace("{claims}", "\n".join(lines))
+    return prompt + "\n\n# Guides\n\n" + skill_texts(RETRY_SKILLS)
+
+
+def retry_investigator(company: str, run_id: int, claim_ids: list[int]) -> dict:
+    budget = RETRY_BASE_CALLS + RETRY_CALLS_PER_CLAIM * len(claim_ids)
+    toolbox = make_tools(company, run_id, budget, role="retry")
+    toolbox["retry_ids"] = list(claim_ids)
+    trace = run_agent(toolbox, retry_prompt(company, claim_ids), budget)
+    trace_path = save_trace(run_id, f"{company}_retry", trace)
+    return {"claims": list(claim_ids), "budget": budget, "calls_used": budget - toolbox["calls_left"],
+            "finished": toolbox["finished"], "error": toolbox["error"], "revised": toolbox["revised"],
+            "kept": toolbox["kept"], "trace_path": str(trace_path)}
 
 
 def documents_by_company(companies: list[str]) -> dict:

@@ -15,7 +15,11 @@ AVAILABLE = {"hero": {"results": ["FY27Q2"], "transcript": ["FY27Q1"]}, "tvsmoto
 
 
 def task(goal="Find revenue for FY27Q2.", kinds=None, documents=None):
-    return {"goal": goal, "claim_kinds": kinds or ["numeric"], "documents": documents or ["results"]}
+    if kinds is None:
+        kinds = ["numeric"]
+    if documents is None:
+        documents = ["results"]
+    return {"goal": goal, "claim_kinds": kinds, "documents": documents}
 
 
 def good_plan():

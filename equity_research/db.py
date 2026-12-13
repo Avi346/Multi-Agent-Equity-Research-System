@@ -74,6 +74,8 @@ class Claim(SQLModel, table=True):
     verifier_page: int | None = None
     verifier_note: str | None = None
     retries: int = 0
+    # set on a claim written in a retry: the id of the disagreed claim it corrects
+    replaces: int | None = None
     status: str = "pending"
 
 
@@ -86,6 +88,8 @@ class Run(SQLModel, table=True):
     plan: dict = Field(default_factory=dict, sa_column=Column(JSON))
     rounds: int = 0
     leads: list[dict] = Field(default_factory=list, sa_column=Column(JSON))
+    # companies whose investigator, verifier or retry stopped with an error: company, stage, error
+    incomplete: list[dict] = Field(default_factory=list, sa_column=Column(JSON))
     config: dict = Field(default_factory=dict, sa_column=Column(JSON))
     repeat_id: int = 0
     status: str = "pending"

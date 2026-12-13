@@ -6,7 +6,7 @@ from sqlmodel import select
 from equity_research import config, db, normalise
 from equity_research.agents import run_agent, save_trace
 from equity_research.db import Claim, XbrlFact
-from equity_research.tools import make_tools, squash, without_labels
+from equity_research.tools import close_retried, make_tools, squash, without_labels
 
 VERIFIER_SKILLS = ["reading_results_tables", "units_and_periods", "standalone_vs_consolidated"]
 BASE_CALLS = 4
@@ -275,7 +275,7 @@ def add_counts(total: dict, more: dict) -> None:
         total[status] = total.get(status, 0) + count
 
 
-def verify_company(company: str, run_id: int, budget: int | None = None) -> dict:
+def verify_company(company: str, run_id: int, budget: int | None = None, trace_name: str = "verifier") -> dict:
     with db.get_session() as session:
         claims = session.exec(select(Claim).where(Claim.run_id == run_id, Claim.company == company,
                                                   Claim.status == "pending")).all()
@@ -291,7 +291,7 @@ def verify_company(company: str, run_id: int, budget: int | None = None) -> dict
         for number, question in questions.items():
             toolbox["questions"][number] = question["form"]
         trace = run_agent(toolbox, verifier_prompt(company, questions), budget)
-        result["trace_path"] = str(save_trace(run_id, f"{company}_verifier", trace))
+        result["trace_path"] = str(save_trace(run_id, f"{company}_{trace_name}", trace))
         result["calls_used"] = budget - toolbox["calls_left"]
         result["error"] = toolbox["error"]
         add_counts(result["counts"], save_results(toolbox, claims_for_question))
@@ -299,3 +299,58 @@ def verify_company(company: str, run_id: int, budget: int | None = None) -> dict
     # after the pdf claims, because computed claims depend on them
     add_counts(result["counts"], check_computed_claims(company, run_id))
     return result
+
+
+def claims_to_retry(company: str, run_id: int) -> list[int]:
+    # each claim gets one retry: claims written in a retry, or already retried, have retries set
+    with db.get_session() as session:
+        claims = session.exec(select(Claim).where(Claim.run_id == run_id, Claim.company == company,
+                                                  Claim.status == "disagreed", Claim.retries == 0)
+                              .order_by(Claim.id)).all()
+    claim_ids = []
+    for claim in claims:
+        claim_ids.append(claim.id)
+    return claim_ids
+
+
+def settle_retry(retry: dict) -> None:
+    # a claim the investigator looked at again but neither revised nor kept stays in dispute;
+    # after a provider error it never had its look, so it stays disagreed and can be retried later
+    if retry["error"]:
+        return
+    for claim_id in retry["claims"]:
+        with db.get_session() as session:
+            status = session.get(Claim, claim_id).status
+        if status == "disagreed":
+            close_retried(claim_id, "disputed", "no decision in the retry")
+
+
+def mark_disputed(company: str, run_id: int) -> None:
+    with db.get_session() as session:
+        claims = session.exec(select(Claim).where(Claim.run_id == run_id, Claim.company == company,
+                                                  Claim.status == "disagreed", Claim.retries > 0)).all()
+        for claim in claims:
+            claim.status = "disputed"
+            claim.verifier_note = f"{claim.verifier_note}; still disagreed after the retry"
+            session.add(claim)
+        session.commit()
+
+
+def retry_outcomes(retry: dict) -> list[dict]:
+    # one line per retried claim; whether a change fixed an error or broke a correct claim is judged
+    # later against the gold labels, since nothing in the run knows the right answer
+    outcomes = []
+    with db.get_session() as session:
+        for claim_id in retry["claims"]:
+            old = session.get(Claim, claim_id)
+            outcome = {"claim": claim_id, "action": "no decision", "old_value": old.value,
+                       "verifier_value": old.verifier_value, "new_claim": None, "new_value": None,
+                       "status": old.status}
+            if claim_id in retry["kept"]:
+                outcome["action"] = "kept"
+            if claim_id in retry["revised"]:
+                new = session.get(Claim, retry["revised"][claim_id])
+                outcome.update({"action": "revised", "new_claim": new.id, "new_value": new.value,
+                                "status": new.status})
+            outcomes.append(outcome)
+    return outcomes

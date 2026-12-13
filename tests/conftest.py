@@ -22,6 +22,7 @@ def toolbox(monkeypatch, tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}", connect_args={"check_same_thread": False})
     SQLModel.metadata.create_all(engine)
     monkeypatch.setattr(db, "engine", engine)
+    monkeypatch.setattr(config, "CHECKPOINT_DB", tmp_path / "checkpoints.db")
     with Session(engine) as session:
         session.add(Run(id=1, question="q"))
         session.add(Document(id=1, company="hero", sector="autos", fy_end="March", period="FY27Q2",

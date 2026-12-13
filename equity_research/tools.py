@@ -25,11 +25,15 @@ TOOLS_BY_ROLE = {
                      "calculate", "write_claim", "run_python", "add_lead", "finish"],
     # no get_xbrl_fact: an answer must quote a page, so XBRL figures would only be remembered, never cited
     "verifier": ["list_documents", "navigate_tree", "read_page", "search_pages", "answer", "finish"],
+    # the investigator's second look at its disagreed claims: it can only revise or keep them, not add new ones
+    "retry": ["list_documents", "navigate_tree", "read_page", "search_pages", "get_xbrl_fact", "revise_claim",
+              "recompute_claim", "keep_claim", "finish"],
 }
 
 
 # what each role saves and with which tool, for the budget messages
-SAVING = {"investigator": ("claims", "write_claim"), "verifier": ("answers", "answer")}
+SAVING = {"investigator": ("claims", "write_claim"), "verifier": ("answers", "answer"),
+          "retry": ("decisions", "revise_claim, recompute_claim or keep_claim")}
 
 
 def make_tools(company: str, run_id: int, budget: int, role: str = "investigator") -> dict:
@@ -37,7 +41,8 @@ def make_tools(company: str, run_id: int, budget: int, role: str = "investigator
     return {"company": company, "run_id": run_id, "role": role, "allowed": TOOLS_BY_ROLE[role],
             "calls_left": budget, "writing_reserve": math.ceil(budget / 3), "free_turns": 0,
             "finished": False, "closing": False, "summary": "", "seen": {}, "index": None, "index_pages": [],
-            "calculations": [], "error": "", "pages_read": [], "questions": {}, "answers": {}}
+            "calculations": [], "error": "", "pages_read": [], "questions": {}, "answers": {},
+            "retry_ids": [], "revised": {}, "kept": []}
 
 
 def own_document(session, toolbox: dict, document_id: int) -> Document | None:
@@ -88,7 +93,9 @@ def read_page(toolbox: dict, document_id: int, page: int) -> str:
     toolbox["seen"].setdefault((document_id, page), "read_page")
     if (document_id, page) not in toolbox["pages_read"]:
         toolbox["pages_read"].append((document_id, page))
-    text = row.tables_md or row.text
+    text = row.tables_md
+    if not text:
+        text = row.text
     if len(text) > READ_CHARS:
         text = text[:READ_CHARS] + "\n[page cut short]"
     return f"Doc {document_id}, page {page}:\n{text}"
@@ -123,7 +130,9 @@ def search_pages(toolbox: dict, query: str, doc_type: str | None = None, period:
     if toolbox["index"] is None:
         load_index(toolbox)
     if period:
-        period = normalise.to_period(period, company_fy_end(toolbox["company"])) or period
+        normal_period = normalise.to_period(period, company_fy_end(toolbox["company"]))
+        if normal_period is not None:
+            period = normal_period
     lines = []
     for position in search.search(toolbox["index"], query, top_k=len(toolbox["index_pages"])):
         page = toolbox["index_pages"][position]
@@ -150,8 +159,12 @@ def company_fy_end(company: str) -> str:
 
 
 def get_xbrl_fact(toolbox: dict, metric: str, period: str, basis: str) -> str:
-    period = normalise.to_period(period, company_fy_end(toolbox["company"])) or period
-    basis = normalise.to_basis(basis) or basis
+    normal_period = normalise.to_period(period, company_fy_end(toolbox["company"]))
+    if normal_period is not None:
+        period = normal_period
+    normal_basis = normalise.to_basis(basis)
+    if normal_basis is not None:
+        basis = normal_basis
     with db.get_session() as session:
         fact = session.exec(select(XbrlFact).where(XbrlFact.company == toolbox["company"],
                                                    XbrlFact.metric == metric, XbrlFact.period == period,
@@ -372,50 +385,64 @@ def parse_numbers(fields: dict) -> bool:
     return True
 
 
+def checked_claim(toolbox: dict, kind: str, statement: str, metric_label: str, period: str, basis: str,
+                  fields: dict) -> tuple[Claim | None, str]:
+    # every check a new claim must pass; returns the claim, not yet saved, or the reason it was rejected
+    if kind not in CLAIM_KINDS:
+        return None, f"kind must be one of {', '.join(CLAIM_KINDS)}."
+    missing = missing_fields(kind, fields)
+    if missing:
+        return None, f"a {kind} claim needs {', '.join(missing)}."
+    if not parse_numbers(fields):
+        return None, "values must be plain numbers."
+    normal_period = normalise.to_period(period, company_fy_end(toolbox["company"]))
+    if normal_period is None:
+        return None, f"could not understand the period '{period}'. Use a form like FY27Q2."
+
+    precision = None
+    if kind != "not_disclosed":
+        with db.get_session() as session:
+            reason = check_citation(session, toolbox, fields)
+        if reason:
+            return None, reason
+        reason, precision = check_values(kind, fields)
+        if reason:
+            return None, reason
+    quote_text = fields["quote"]
+    if quote_text is None:
+        quote_text = ""
+    missing = unsupported_statement_numbers(statement, quote_text, fields["value"])
+    if missing:
+        return None, (f"the statement has numbers that are not in the quote ({', '.join(missing)}). "
+                      "Only state figures the quote shows.")
+    stored = stored_figures(fields, precision)
+    where = (fields["document_id"], fields["page"])
+    claim = Claim(run_id=toolbox["run_id"], company=toolbox["company"], kind=kind, statement=statement,
+                  metric_label=metric_label, value=stored["value"], value_low=stored["value_low"],
+                  value_high=stored["value_high"], label=fields["label"], unit=stored["unit"],
+                  precision=stored["precision"], period=normal_period, basis=normalise.to_basis(basis),
+                  document_id=fields["document_id"], page=fields["page"], quote=fields["quote"],
+                  quote_found=kind != "not_disclosed", found_with=toolbox["seen"].get(where))
+    return claim, ""
+
+
+def save_claim(claim: Claim) -> int:
+    with db.get_session() as session:
+        session.add(claim)
+        session.commit()
+        return claim.id
+
+
 def write_claim(toolbox: dict, kind: str, statement: str, metric_label: str, period: str, basis: str = "",
                 document_id: int | None = None, page: int | None = None, quote: str | None = None,
                 value: float | None = None, value_low: float | None = None, value_high: float | None = None,
                 unit: str | None = None, label: str | None = None) -> str:
-    if kind not in CLAIM_KINDS:
-        return f"Rejected: kind must be one of {', '.join(CLAIM_KINDS)}."
     fields = {"document_id": document_id, "page": page, "quote": quote, "value": value,
               "value_low": value_low, "value_high": value_high, "unit": unit, "label": label}
-    missing = missing_fields(kind, fields)
-    if missing:
-        return f"Rejected: a {kind} claim needs {', '.join(missing)}."
-    if not parse_numbers(fields):
-        return "Rejected: values must be plain numbers."
-    normal_period = normalise.to_period(period, company_fy_end(toolbox["company"]))
-    if normal_period is None:
-        return f"Rejected: could not understand the period '{period}'. Use a form like FY27Q2."
-
-    precision = None
-    with db.get_session() as session:
-        if kind != "not_disclosed":
-            reason = check_citation(session, toolbox, fields)
-            if reason:
-                return f"Rejected: {reason}"
-            reason, precision = check_values(kind, fields)
-            if reason:
-                return f"Rejected: {reason}"
-        quote_text = quote
-        if quote_text is None:
-            quote_text = ""
-        missing = unsupported_statement_numbers(statement, quote_text, fields["value"])
-        if missing:
-            return (f"Rejected: the statement has numbers that are not in the quote ({', '.join(missing)}). "
-                    "Only state figures the quote shows.")
-        stored = stored_figures(fields, precision)
-        claim = Claim(run_id=toolbox["run_id"], company=toolbox["company"], kind=kind, statement=statement,
-                      metric_label=metric_label, value=stored["value"], value_low=stored["value_low"],
-                      value_high=stored["value_high"], label=label, unit=stored["unit"],
-                      precision=stored["precision"], period=normal_period,
-                      basis=normalise.to_basis(basis), document_id=document_id, page=page, quote=quote,
-                      quote_found=kind != "not_disclosed", found_with=toolbox["seen"].get((document_id, page)))
-        session.add(claim)
-        session.commit()
-        claim_id = claim.id
-    return f"Claim {claim_id} saved, waiting for verification."
+    claim, reason = checked_claim(toolbox, kind, statement, metric_label, period, basis, fields)
+    if claim is None:
+        return f"Rejected: {reason}"
+    return f"Claim {save_claim(claim)} saved, waiting for verification."
 
 
 USABLE_CLAIM_STATUSES = ["pending", "verified"]
@@ -444,8 +471,10 @@ def calculate(toolbox: dict, op: str, a: str, b: str) -> str:
     with db.get_session() as session:
         value_a, reason_a = input_value(session, toolbox, str(a))
         value_b, reason_b = input_value(session, toolbox, str(b))
-    if reason_a or reason_b:
-        return f"Not calculated: {reason_a or reason_b}"
+    if reason_a:
+        return f"Not calculated: {reason_a}"
+    if reason_b:
+        return f"Not calculated: {reason_b}"
     try:
         result = compute(op, value_a, value_b)
     except ValueError as error:
@@ -476,44 +505,46 @@ def typed_numbers(code: str) -> list[str] | None:
     return found
 
 
-def run_python(toolbox: dict, code: str, inputs: dict, statement: str, metric_label: str, period: str,
-               unit: str = "", basis: str = "") -> str:
+def computed_result(toolbox: dict, code: str, inputs: dict) -> tuple[float | None, str]:
+    # runs the code in the sandbox; returns the result and its output, or no result and the reason
     if not isinstance(inputs, dict):
-        return "Not run: inputs must map names to references, like {\"q2\": \"claim 12\"}."
+        return None, "Not run: inputs must map names to references, like {\"q2\": \"claim 12\"}."
     numbers = typed_numbers(code)
     if numbers is None:
-        return "Not run: the code has a syntax error."
+        return None, "Not run: the code has a syntax error."
     if numbers:
-        return f"Not run: pass numbers through inputs, not in the code (found {', '.join(numbers)})."
+        return None, f"Not run: pass numbers through inputs, not in the code (found {', '.join(numbers)})."
     values = {}
     with db.get_session() as session:
         for name, reference in inputs.items():
             value, reason = input_value(session, toolbox, str(reference))
             if reason:
-                return f"Not run: {reason}"
+                return None, f"Not run: {reason}"
             values[name] = value
     outcome = sandbox.run_python(code, values)
     if not outcome["ok"]:
-        return f"The code failed: {outcome['error']}\n{outcome['stdout']}"
+        return None, f"The code failed: {outcome['error']}\n{outcome['stdout']}"
     result = outcome["result"]
     if isinstance(result, bool) or not isinstance(result, int | float) or not math.isfinite(result):
-        return f"Output:\n{outcome['stdout']}\nresult = {result!r}. Set result to one number to save it as a claim."
+        return None, f"Output:\n{outcome['stdout']}\nresult = {result!r}. Set result to one number to save it."
+    return result, outcome["stdout"]
+
+
+def run_python(toolbox: dict, code: str, inputs: dict, statement: str, metric_label: str, period: str,
+               unit: str = "", basis: str = "") -> str:
+    result, output = computed_result(toolbox, code, inputs)
+    if result is None:
+        return output
     stored_unit = unit
     if stored_unit == "":
         stored_unit = None
     normal_period = normalise.to_period(period, company_fy_end(toolbox["company"]))
     if normal_period is None:
         normal_period = period
-    with db.get_session() as session:
-        claim = Claim(run_id=toolbox["run_id"], company=toolbox["company"], kind="numeric", statement=statement,
-                      metric_label=metric_label, value=result, unit=stored_unit,
-                      period=normal_period,
-                      basis=normalise.to_basis(basis), source="computed",
-                      code=f"# inputs: {json.dumps(inputs)}\n{code}")
-        session.add(claim)
-        session.commit()
-        claim_id = claim.id
-    return f"result = {result}. Saved as computed claim {claim_id}.\n{outcome['stdout']}"
+    claim = Claim(run_id=toolbox["run_id"], company=toolbox["company"], kind="numeric", statement=statement,
+                  metric_label=metric_label, value=result, unit=stored_unit, period=normal_period,
+                  basis=normalise.to_basis(basis), source="computed", code=f"# inputs: {json.dumps(inputs)}\n{code}")
+    return f"result = {result}. Saved as computed claim {save_claim(claim)}.\n{output}"
 
 
 def add_lead(toolbox: dict, description: str, where_to_look: str) -> str:
@@ -526,6 +557,98 @@ def add_lead(toolbox: dict, description: str, where_to_look: str) -> str:
         session.add(run)
         session.commit()
     return "Lead saved."
+
+
+def claim_to_retry(toolbox: dict, claim_id) -> tuple[Claim | None, str]:
+    try:
+        claim_id = int(claim_id)
+    except (TypeError, ValueError):
+        return None, "claim_id must be a claim number."
+    # the list is set by code, so only this company's disagreed claims can be changed
+    if claim_id not in toolbox["retry_ids"]:
+        return None, f"claim {claim_id} is not one of the claims to recheck."
+    with db.get_session() as session:
+        claim = session.get(Claim, claim_id)
+    if claim.status != "disagreed":
+        return None, f"claim {claim_id} was already revised or kept."
+    return claim, ""
+
+
+def close_retried(claim_id: int, status: str, note: str) -> None:
+    with db.get_session() as session:
+        claim = session.get(Claim, claim_id)
+        claim.status = status
+        claim.retries += 1
+        if claim.verifier_note:
+            note = f"{claim.verifier_note}; {note}"
+        claim.verifier_note = note
+        session.add(claim)
+        session.commit()
+
+
+def same_reading(old: Claim, new: Claim) -> bool:
+    old_reading = (old.kind, old.value, old.value_low, old.value_high, old.label)
+    new_reading = (new.kind, new.value, new.value_low, new.value_high, new.label)
+    return old_reading == new_reading
+
+
+def revise_claim(toolbox: dict, claim_id: int, kind: str, statement: str, document_id: int | None = None,
+                 page: int | None = None, quote: str | None = None, value: float | None = None,
+                 value_low: float | None = None, value_high: float | None = None, unit: str | None = None,
+                 label: str | None = None) -> str:
+    old, reason = claim_to_retry(toolbox, claim_id)
+    if old is None:
+        return f"Not revised: {reason}"
+    if old.source != "pdf":
+        return f"Not revised: claim {old.id} is computed. Use recompute_claim."
+    fields = {"document_id": document_id, "page": page, "quote": quote, "value": value,
+              "value_low": value_low, "value_high": value_high, "unit": unit, "label": label}
+    basis = old.basis
+    if basis is None:
+        basis = ""
+    # metric, period and basis are copied, so the revision answers the same question as the claim it replaces
+    claim, reason = checked_claim(toolbox, kind, statement, old.metric_label, old.period, basis, fields)
+    if claim is None:
+        return f"Not revised: {reason}"
+    if same_reading(old, claim):
+        return f"Not revised: this is the same reading as claim {old.id}. If it is right, use keep_claim."
+    claim.replaces = old.id
+    claim.retries = 1
+    new_id = save_claim(claim)
+    close_retried(old.id, "superseded", f"replaced by claim {new_id}")
+    toolbox["revised"][old.id] = new_id
+    return f"Claim {new_id} saved in place of claim {old.id}, waiting for verification."
+
+
+def recompute_claim(toolbox: dict, claim_id: int, code: str, inputs: dict, statement: str) -> str:
+    old, reason = claim_to_retry(toolbox, claim_id)
+    if old is None:
+        return f"Not recomputed: {reason}"
+    if old.source != "computed":
+        return f"Not recomputed: claim {old.id} was read from a page. Use revise_claim."
+    # a disagreed or replaced claim is not a usable input, so the new result must use the corrected inputs
+    result, output = computed_result(toolbox, code, inputs)
+    if result is None:
+        return output
+    claim = Claim(run_id=toolbox["run_id"], company=toolbox["company"], kind="numeric", statement=statement,
+                  metric_label=old.metric_label, value=result, unit=old.unit, period=old.period, basis=old.basis,
+                  source="computed", code=f"# inputs: {json.dumps(inputs)}\n{code}", replaces=old.id, retries=1)
+    new_id = save_claim(claim)
+    close_retried(old.id, "superseded", f"replaced by claim {new_id}")
+    toolbox["revised"][old.id] = new_id
+    return f"result = {result}. Saved as computed claim {new_id} in place of claim {old.id}.\n{output}"
+
+
+def keep_claim(toolbox: dict, claim_id: int, reason: str) -> str:
+    old, problem = claim_to_retry(toolbox, claim_id)
+    if old is None:
+        return f"Not kept: {problem}"
+    # the reason may end up in the report, where every figure must come from a claim
+    if re.search(r"\d", without_labels(reason)):
+        return "Not kept: keep numbers out of the reason; the figures are already in the claim."
+    close_retried(old.id, "disputed", f"kept by the investigator: {reason}")
+    toolbox["kept"].append(old.id)
+    return f"Claim {old.id} kept. It will be reported as disputed, with both readings."
 
 
 def answer(toolbox: dict, question: int, found: bool, value: float | None = None, value_low: float | None = None,
@@ -597,7 +720,7 @@ def without_labels(text: str) -> str:
 def finish(toolbox: dict, summary: str) -> str:
     # figures belong in claims, so the summary may only point to them ("claim 3") and name periods;
     # the verifier's summary is never used, so it has no such rule
-    if toolbox["role"] == "investigator" and re.search(r"\d", without_labels(summary)):
+    if toolbox["role"] != "verifier" and re.search(r"\d", without_labels(summary)):
         return "Not finished: keep numbers out of the summary and refer to claims instead, like 'see claim 3'."
     toolbox["finished"] = True
     toolbox["summary"] = summary
@@ -614,6 +737,9 @@ TOOLS = {
     "write_claim": write_claim,
     "run_python": run_python,
     "add_lead": add_lead,
+    "revise_claim": revise_claim,
+    "recompute_claim": recompute_claim,
+    "keep_claim": keep_claim,
     "answer": answer,
     "finish": finish,
 }

@@ -45,6 +45,23 @@ TOOL_SPECS = [
          {"code": TEXT, "inputs": {"type": "object", "additionalProperties": TEXT}, "statement": TEXT,
           "metric_label": TEXT, "period": TEXT, "unit": TEXT, "basis": TEXT},
          ["code", "inputs", "statement", "metric_label", "period"]),
+    spec("revise_claim", "Replace one of the claims you were asked to recheck with the right reading. The metric, "
+         "period and basis stay those of the old claim. The quote must be copied exactly from the cited page, and "
+         "a numeric value must appear in it as written.",
+         {"claim_id": INTEGER,
+          "kind": {"type": "string", "enum": ["numeric", "range", "categorical", "quote", "not_disclosed"]},
+          "statement": TEXT, "document_id": INTEGER, "page": INTEGER, "quote": TEXT, "value": NUMBER,
+          "value_low": NUMBER, "value_high": NUMBER, "unit": TEXT, "label": TEXT},
+         ["claim_id", "kind", "statement"]),
+    spec("recompute_claim", "Run the code of a computed claim again on corrected inputs, and save the result in "
+         "place of the old claim. Same rules as run_python: inputs are saved claims or checked XBRL facts, and "
+         "the code sets result to one number.",
+         {"claim_id": INTEGER, "code": TEXT, "inputs": {"type": "object", "additionalProperties": TEXT},
+          "statement": TEXT},
+         ["claim_id", "code", "inputs", "statement"]),
+    spec("keep_claim", "Keep one of the claims you were asked to recheck, because you are sure it is right. It "
+         "will be reported as disputed, with both readings. Put no numbers in the reason.",
+         {"claim_id": INTEGER, "reason": TEXT}, ["claim_id", "reason"]),
     spec("add_lead", "Note something worth following up, and where to look for it.",
          {"description": TEXT, "where_to_look": TEXT}, ["description", "where_to_look"]),
     spec("answer", "Answer one of your questions with what you found. The quote must be copied exactly from "
