@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from sqlmodel import select
 
@@ -5,7 +7,15 @@ from equity_research import db
 from equity_research.db import Claim, Run
 from equity_research.search import build_index, search
 from equity_research.tool_specs import TOOL_SPECS
-from equity_research.tools import TOOLS, compute, is_done, quote_on_page, run_tool
+from equity_research.tools import (
+    TOOLS,
+    closest_passage,
+    compute,
+    is_done,
+    quote_on_page,
+    run_tool,
+    without_labels,
+)
 
 
 def numeric_claim(**changes):
@@ -57,6 +67,8 @@ def test_the_sign_must_match_brackets_on_the_page(toolbox):
                                                                        statement="Net loss"))
     assert saved_claims()[0].value == pytest.approx(-12.035)
     assert saved_claims()[0].unit == "crore"
+    # 2 decimals in lakh are 4 decimals in crore
+    assert saved_claims()[0].precision == 4
 
 
 def test_numbers_in_the_statement_must_be_in_the_quote(toolbox):
@@ -70,6 +82,29 @@ def test_numbers_in_the_statement_must_be_in_the_quote(toolbox):
     gap = {"kind": "not_disclosed", "statement": "Margin of 15% is not disclosed for FY27Q2",
            "metric_label": "EBITDA margin", "period": "FY27Q2"}
     assert "not in the quote (15)" in run_tool(toolbox, "write_claim", gap)
+
+
+def test_dates_are_not_figures():
+    assert re.search(r"\d", without_labels("quarter ended September 30, 2026 and 30th Sept 2025")) is None
+    assert re.search(r"\d", without_labels("as at 31.03.2026 and 1 Apr")) is None
+    assert "25" in without_labels("profit declined 25% in March")
+    assert "30" in without_labels("market share of 30 percent")
+
+
+def test_period_labels_and_claim_ids_are_not_figures():
+    labels = ["Q2FY27 and Q2FY26", "Q2 FY27", "FY27Q2", "H1FY27", "9MFY27", "9M FY27", "2QFY27", "Q2FY2027",
+              "FY2026-27", "FY 2026-27", "FY'27", "Claim 3 records", "see Claims 1, 2 and 3", "claims 10–13"]
+    for text in labels:
+        assert re.search(r"\d", without_labels(text)) is None, text
+
+
+def test_figures_next_to_labels_are_still_caught():
+    assert "27" in without_labels("revenue 27 crore in Q2")
+    assert "1,203.50" in without_labels("FY27 revenue 1,203.50")
+    assert "45" in without_labels("claims 1 and 2 total 45")
+    assert "56.4" in without_labels("H1 FY27 PAT 56.4")
+    assert "45" in without_labels("FY27 - 45 crore")
+    assert "9" in without_labels("a one-off of Rs 9M")
 
 
 def test_a_dash_counts_as_zero(toolbox):
@@ -158,16 +193,35 @@ def test_tree_and_xbrl_tools(toolbox):
 
 
 def test_budget_stops_at_zero_but_finish_is_free(toolbox):
+    xbrl = {"metric": "revenue", "period": "FY27Q2", "basis": "standalone"}
     toolbox["calls_left"] = 5
-    assert run_tool(toolbox, "list_documents", {}).endswith("(tool calls left: 4)")
-    assert "left: 3. Save your remaining claims now, then call finish." in run_tool(toolbox, "list_documents", {})
-    run_tool(toolbox, "list_documents", {})
-    run_tool(toolbox, "list_documents", {})
+    assert run_tool(toolbox, "get_xbrl_fact", xbrl).endswith("(tool calls left: 4)")
+    assert "left: 3. Save your remaining claims now, then call finish." in run_tool(toolbox, "get_xbrl_fact", xbrl)
+    run_tool(toolbox, "get_xbrl_fact", xbrl)
+    run_tool(toolbox, "get_xbrl_fact", xbrl)
     assert run_tool(toolbox, "no_such_tool", {}).endswith("(tool calls left: 0)")
     assert is_done(toolbox)
-    assert run_tool(toolbox, "list_documents", {}).startswith("Budget used up.")
+    assert run_tool(toolbox, "get_xbrl_fact", xbrl).startswith("Budget used up.")
     assert run_tool(toolbox, "finish", {"summary": "done, see claim 1"}).startswith("Investigation finished")
     assert toolbox["calls_left"] == 0
+
+
+def test_last_third_of_budget_is_for_writing(toolbox):
+    assert toolbox["writing_reserve"] == 7
+    toolbox["calls_left"] = 8
+    assert "Reading new pages is now closed" in run_tool(toolbox, "read_page", {"document_id": 1, "page": 1})
+    for name, args in [("search_pages", {"query": "revenue"}), ("read_page", {"document_id": 3, "page": 1}),
+                       ("navigate_tree", {"document_id": 1}), ("list_documents", {})]:
+        refused = run_tool(toolbox, name, args)
+        assert refused.startswith("Reading new pages is closed") and "(doc 1 page 1)" in refused
+    assert toolbox["calls_left"] == 7
+    # a page it already read can be opened again, so nothing has to be saved from memory; it still costs a call
+    assert run_tool(toolbox, "read_page", {"document_id": 1, "page": 1}).startswith("Doc 1, page 1")
+    assert toolbox["calls_left"] == 6
+    assert "checks passed" in run_tool(toolbox, "get_xbrl_fact",
+                                       {"metric": "revenue", "period": "FY27Q2", "basis": "standalone"})
+    assert "saved" in run_tool(toolbox, "write_claim", numeric_claim())
+    assert toolbox["calls_left"] == 4
 
 
 def test_leads_and_finish(toolbox):
@@ -190,3 +244,13 @@ def test_every_tool_has_a_spec():
     for item in TOOL_SPECS:
         names.append(item["function"]["name"])
     assert sorted(names) == sorted(TOOLS)
+
+
+def test_the_hint_shows_the_whole_table_row():
+    # a real rejected quote: the label was joined to a value from a later column
+    page = ("| 8 Tax expense | 600.12 | 480.40 | 410.00 |\n"
+            "| 9 Profit after tax (7-8) | 1,860.55 | 1,417.93 | 1,320.98 | 3,278.48 |\n"
+            "| 10 Other comprehensive income | 28.31 | (7.36) | 22.19 |")
+    hint = closest_passage("Profit after tax 1,320.98", page)
+    assert hint == "| 9 Profit after tax (7-8) | 1,860.55 | 1,417.93 | 1,320.98 | 3,278.48 |"
+    assert closest_passage("anything", "") == ""

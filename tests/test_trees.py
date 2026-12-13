@@ -37,7 +37,9 @@ def test_bookmarks_become_sections_with_page_ranges(tmp_path, monkeypatch):
                             period="FY26", doc_type="annual_report", path="annual_report.pdf")
         session.add(document)
         session.flush()
-        nodes = {n.title: n for n in save_tree(session, document, section_ranges(bookmarks_toc(document), 10))}
+        nodes = {}
+        for node in save_tree(session, document, section_ranges(bookmarks_toc(document), 10)):
+            nodes[node.title] = node
 
         assert "Broken link" not in nodes
         assert (nodes["Chapter A"].page_start, nodes["Chapter A"].page_end) == (1, 6)
@@ -48,29 +50,45 @@ def test_bookmarks_become_sections_with_page_ranges(tmp_path, monkeypatch):
         assert nodes["Chapter B"].parent_id is None
 
 
+def make_pages(texts):
+    pages = []
+    for number, text in enumerate(texts, start=1):
+        pages.append(Page(document_id=1, page_number=number, text=text, tables_md=text))
+    return pages
+
+
+def contents_text(entries):
+    lines = []
+    for title, page in entries:
+        lines.append(f"{title} ..... {page}")
+    return "\n".join(lines)
+
+
+def fake_llm_reply(monkeypatch, content):
+    def fake_call_llm(*args, **kwargs):
+        return {"content": content}
+    monkeypatch.setattr(llm, "call_llm", fake_call_llm)
+
+
 def test_contents_page_entries_are_checked_against_pages(monkeypatch):
-    contents = "Contents\n" + "\n".join(f"{title} ..... {n}" for title, n in [
+    contents = "Contents\n" + contents_text([
         ("Directors' Report", 1), ("Corporate Governance", 3), ("Balance Sheet", 5), ("Notice", 6),
         ("Auditors", 7), ("Cash Flow", 8), ("Equity", 9), ("Notes", 10)])
     texts = ["Annual Report 2025-26", contents, "DIRECTORS’ REPORT\nYour directors present", "1,234.56",
              "Report on CORPORATE GOVERNANCE", "Board meetings", "BALANCE SHEET as at March 31", "Other"]
-    pages = [Page(document_id=1, page_number=n, text=t, tables_md=t) for n, t in enumerate(texts, start=1)]
+    pages = make_pages(texts)
 
     reply = {"entries": [{"title": "Directors' Report", "page": 1, "level": 1},
                          {"title": "Corporate Governance", "page": 3, "level": 1},
                          {"title": "Balance Sheet", "page": 5, "level": 1},
                          {"title": "Made Up Section", "page": 6, "level": 1}]}
-    monkeypatch.setattr(llm, "call_llm", lambda *args, **kwargs: {"content": json.dumps(reply)})
+    fake_llm_reply(monkeypatch, json.dumps(reply))
 
     found = find_contents_pages(pages)
     entries = match_contents(read_contents(found), pages)
 
     assert [p.page_number for p in found] == [2]
     assert entries == [(1, "Directors' Report", 3), (1, "Corporate Governance", 5), (1, "Balance Sheet", 7)]
-
-
-def make_pages(texts):
-    return [Page(document_id=1, page_number=n, text=t, tables_md=t) for n, t in enumerate(texts, start=1)]
 
 
 def test_short_document_lists_pages_without_repeated_header():
@@ -83,10 +101,18 @@ def test_short_document_lists_pages_without_repeated_header():
 
 
 def test_long_document_is_split_into_blocks():
-    ranges = section_ranges(blocks_toc(make_pages([f"Page text {n}" for n in range(1, 46)])), 45)
-    blocks = [(start, end) for level, _, start, end in ranges if level == 1]
+    texts = []
+    for number in range(1, 46):
+        texts.append(f"Page text {number}")
+    ranges = section_ranges(blocks_toc(make_pages(texts)), 45)
+
+    blocks = []
+    for level, _, start, end in ranges:
+        if level == 1:
+            blocks.append((start, end))
+        else:
+            assert start == end
     assert blocks == [(1, 10), (11, 20), (21, 30), (31, 40), (41, 45)]
-    assert all(start == end for level, _, start, end in ranges if level == 2)
 
 
 def test_front_pages_get_their_own_section():
@@ -108,17 +134,22 @@ def test_detailed_contents_page_beats_thin_bookmarks(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "ROOT_DIR", tmp_path)
 
     titles = ["Notice", "Directors Report", "Governance", "Balance Sheet", "Cash Flow", "Notes"]
-    contents = "\n".join(f"{t} ..... {n}" for t, n in zip(titles + ["Extra 1", "Extra 2"], range(2, 10)))
-    pages = make_pages([contents] + [t for t in titles] + ["Other", "Other", "Other"])
-    reply = {"entries": [{"title": t, "page": n, "level": 1} for t, n in zip(titles, range(2, 8))]}
-    monkeypatch.setattr(llm, "call_llm", lambda *args, **kwargs: {"content": json.dumps(reply)})
+    contents = contents_text(zip(titles + ["Extra 1", "Extra 2"], range(2, 10)))
+    pages = make_pages([contents] + titles + ["Other", "Other", "Other"])
+    entries = []
+    for title, page in zip(titles, range(2, 8)):
+        entries.append({"title": title, "page": page, "level": 1})
+    fake_llm_reply(monkeypatch, json.dumps({"entries": entries}))
     document = Document(company="hero", sector="autos", fy_end="March",
                         period="FY26", doc_type="annual_report", path="annual_report.pdf")
 
     method, ranges = choose_tree(document, pages)
 
     assert method == "contents page"
-    assert [title for _, title, _, _ in ranges] == ["Pages 1-1"] + titles
+    section_titles = []
+    for _, title, _, _ in ranges:
+        section_titles.append(title)
+    assert section_titles == ["Pages 1-1"] + titles
 
 
 def test_broken_pdf_is_skipped_not_fatal(tmp_path, monkeypatch):
@@ -178,11 +209,13 @@ def test_only_multi_page_sections_of_long_documents_get_summaries(tmp_path, monk
     summarise_nodes()
 
     with Session(engine) as session:
-        summaries = [n.summary for n in session.exec(select(TreeNode).order_by(TreeNode.id)).all()]
+        summaries = []
+        for node in session.exec(select(TreeNode).order_by(TreeNode.id)).all():
+            summaries.append(node.summary)
     assert len(calls) == 1
     assert summaries == ["Directors' report and corporate governance.", "", ""]
 
 
 def test_summary_with_figures_is_dropped(monkeypatch):
-    monkeypatch.setattr(llm, "call_llm", lambda *args, **kwargs: {"content": "Revenue rose 12.5% to 14,687.43 crore."})
+    fake_llm_reply(monkeypatch, "Revenue rose 12.5% to 14,687.43 crore.")
     assert summarise_section("some pages") == ""

@@ -42,7 +42,9 @@ def run_python(code: str, inputs: dict) -> dict:
     stdout, _, result_text = finished.stdout.rpartition(MARKER)
     if finished.returncode != 0 or not result_text.strip():
         error = finished.stderr.strip().splitlines()
-        last_line = error[-1] if error else f"exit code {finished.returncode}"
+        last_line = f"exit code {finished.returncode}"
+        if error:
+            last_line = error[-1]
         if finished.returncode == KILLED_EXIT_CODE:
             last_line = f"killed, probably for using more than {MEMORY} of memory"
         return {"ok": False, "stdout": finished.stdout[:OUTPUT_CHARS], "result": None, "error": last_line}

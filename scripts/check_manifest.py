@@ -15,7 +15,10 @@ def text_share(path: Path) -> float:
     with pymupdf.open(path) as doc:
         if len(doc) == 0:
             return 0.0
-        text_pages = sum(1 for page in doc if len(page.get_text().strip()) >= MIN_TEXT_CHARS)
+        text_pages = 0
+        for page in doc:
+            if len(page.get_text().strip()) >= MIN_TEXT_CHARS:
+                text_pages += 1
         return text_pages / len(doc)
 
 
@@ -34,15 +37,27 @@ def check_row(row: dict) -> tuple[str, float | None]:
             share = text_share(path)
         except (RuntimeError, ValueError):
             return "pdf does not open", None
-        return ("ok" if share > 0 else "no text layer"), share
-    return ("ok" if has_xbrl_facts(path) else "no xbrl facts"), None
+        if share == 0:
+            return "no text layer", share
+        return "ok", share
+    if not has_xbrl_facts(path):
+        return "no xbrl facts", None
+    return "ok", None
 
 
 def check_splits(rows: list[dict]) -> list[str]:
-    companies = {(r["sector"], r["company"], r["split"]) for r in rows}
-    counts = Counter((sector, split) for sector, _, split in companies)
+    companies = set()
+    for row in rows:
+        companies.add((row["sector"], row["company"], row["split"]))
+
+    counts = Counter()
+    sectors = set()
+    for sector, _, split in companies:
+        counts[(sector, split)] += 1
+        sectors.add(sector)
+
     problems = []
-    for sector in sorted({sector for sector, _, _ in companies}):
+    for sector in sorted(sectors):
         if counts[(sector, "dev")] != 1 or counts[(sector, "test")] != 5:
             problems.append(f"{sector}: {counts[(sector, 'dev')]} dev, {counts[(sector, 'test')]} test")
     return problems
@@ -53,7 +68,10 @@ def main() -> None:
         rows = list(csv.DictReader(f))
 
     problems = check_splits(rows)
-    for path, count in Counter(r["path"] for r in rows).items():
+    path_counts = Counter()
+    for row in rows:
+        path_counts[row["path"]] += 1
+    for path, count in path_counts.items():
         if count > 1:
             problems.append(f"duplicate path: {path}")
 
@@ -67,7 +85,10 @@ def main() -> None:
         if share is not None and share < LOW_TEXT_SHARE:
             low_text.append((share, row["path"]))
 
-    print(f"{len(rows)} rows: " + ", ".join(f"{n} {s}" for s, n in statuses.most_common()))
+    status_parts = []
+    for status, count in statuses.most_common():
+        status_parts.append(f"{count} {status}")
+    print(f"{len(rows)} rows: " + ", ".join(status_parts))
     print(f"\n{len(low_text)} PDFs with less than {LOW_TEXT_SHARE:.0%} text pages:")
     for share, path in sorted(low_text):
         print(f"  {share:.0%}  {path}")

@@ -1,0 +1,301 @@
+import json
+import re
+
+from sqlmodel import select
+
+from equity_research import config, db, normalise
+from equity_research.agents import run_agent, save_trace
+from equity_research.db import Claim, XbrlFact
+from equity_research.tools import make_tools, squash, without_labels
+
+VERIFIER_SKILLS = ["reading_results_tables", "units_and_periods", "standalone_vs_consolidated"]
+BASE_CALLS = 4
+CALLS_PER_QUESTION = 3
+ONE_CRORE = 10_000_000
+# claims the verifier re-derives; quote claims only need the citation check, computed claims their inputs
+CHECKED_KINDS = ["numeric", "range", "categorical", "not_disclosed"]
+
+
+def clean_label(label: str) -> str:
+    # the label is the investigator's text, so remove anything that could give the value away:
+    # period labels and years (the question gives the period separately), any other number, "nil" and "zero"
+    label = without_labels(label)
+    label = re.sub(r"\d[\d,]*(\.\d+)?", " ", label)
+    label = re.sub(r"\b(nil|zero)\b", " ", label, flags=re.IGNORECASE)
+    return " ".join(label.split())
+
+
+def verification_question(claim: Claim) -> dict:
+    # built by code from these fields only: never the statement, value, quote, page or reasoning
+    if claim.kind == "categorical":
+        form = "label"
+    else:
+        form = "figure"
+    return {"company": claim.company, "period": claim.period, "basis": claim.basis,
+            "metric": clean_label(claim.metric_label), "form": form}
+
+
+def question_text(number: int, question: dict) -> str:
+    basis = question["basis"]
+    if not basis:
+        basis = "basis not stated"
+    if question["form"] == "label":
+        wanted = "the label, as written"
+    else:
+        wanted = "the figure with its unit"
+    return f"{number}. {question['metric']}: {question['period']}, {basis}. Give {wanted}."
+
+
+def verifier_prompt(company: str, questions: dict) -> str:
+    template = (config.ROOT_DIR / "prompts" / "verifier.md").read_text(encoding="utf-8")
+    lines = []
+    for number, question in questions.items():
+        lines.append(question_text(number, question))
+    guides = []
+    for name in VERIFIER_SKILLS:
+        guides.append((config.ROOT_DIR / "skills" / f"{name}.md").read_text(encoding="utf-8").strip())
+    prompt = template.replace("{company}", company).replace("{questions}", "\n".join(lines))
+    return prompt + "\n\n# Guides\n\n" + "\n\n".join(guides)
+
+
+def unit_name(text: str) -> str:
+    name = squash(text).replace("percent", "%").replace("percentage", "%")
+    if len(name) > 1 and name.endswith("s"):
+        name = name[:-1]
+    return name
+
+
+def in_base_units(value: float, unit: str | None, precision: int | None) -> tuple[float, str, float]:
+    # money is already stored in crore; counts like "lakh units" are turned into plain units
+    if unit is None:
+        unit = ""
+    unit = unit.lower()
+    step = 0.0
+    if precision is not None:
+        step = 10.0 ** -precision
+    if unit == "crore":
+        return value, "crore", step
+    for pattern, crore_factor in normalise.UNITS:
+        if re.search(pattern, unit):
+            scale = crore_factor * ONE_CRORE
+            return value * scale, unit_name(re.sub(pattern, " ", unit)), step * scale
+    return value, unit_name(unit), step
+
+
+def values_agree(a: float, a_step: float, b: float, b_step: float) -> bool:
+    # two readings agree if they differ by no more than the rounding of the coarser one
+    allowed = max(a_step, b_step) / 2 + 1e-9 * max(1.0, abs(a))
+    return abs(a - b) <= allowed
+
+
+def describe(found: dict) -> str:
+    where = f"(doc {found['document_id']} page {found['page']}"
+    if found.get("column"):
+        where += f", column '{found['column']}'"
+    where += ")"
+    if found["kind"] == "categorical":
+        return f"'{found['label']}' {where}"
+    unit = found["unit"]
+    if unit is None:
+        unit = ""
+    if found["kind"] == "range":
+        return f"{found['value_low']} to {found['value_high']} {unit} {where}"
+    return f"{found['value']} {unit} {where}"
+
+
+def same_figure(claim_value: float, claim: Claim, found_value: float, found: dict) -> str:
+    mine, my_unit, my_step = in_base_units(claim_value, claim.unit, claim.precision)
+    theirs, their_unit, their_step = in_base_units(found_value, found["unit"], found["precision"])
+    if my_unit != their_unit:
+        return "different unit"
+    if values_agree(mine, my_step, theirs, their_step):
+        return "same"
+    return "different value"
+
+
+def compare(claim: Claim, found: dict | None) -> tuple[str, str]:
+    if found is None:
+        return "unconfirmed", "the verifier gave no answer"
+    if not found["found"]:
+        if claim.kind == "not_disclosed":
+            return "verified", "the verifier did not find it either"
+        return "unconfirmed", "the verifier did not find it"
+    seen = f"the verifier found {describe(found)}"
+    if claim.kind == "not_disclosed" or claim.kind != found["kind"]:
+        return "disagreed", seen
+    if claim.kind == "categorical":
+        claim_label = claim.label
+        if claim_label is None:
+            claim_label = ""
+        found_label = found["label"]
+        if found_label is None:
+            found_label = ""
+        if squash(claim_label) == squash(found_label):
+            return "verified", seen
+        return "disagreed", seen
+    if claim.kind == "numeric":
+        results = [same_figure(claim.value, claim, found["value"], found)]
+    else:
+        results = [same_figure(claim.value_low, claim, found["value_low"], found),
+                   same_figure(claim.value_high, claim, found["value_high"], found)]
+    if "different unit" in results:
+        return "unconfirmed", f"{seen}, in a different unit"
+    if "different value" in results:
+        return "disagreed", seen
+    return "verified", seen
+
+
+def build_questions(session, claims: list[Claim]) -> tuple[dict, dict]:
+    questions = {}
+    # claims about the same metric share one question; asking twice makes the verifier look for two lines
+    claims_for_question = {}
+    for claim in claims:
+        if claim.kind == "quote":
+            claim.status = "verified"
+            claim.verifier_note = "checked by the citation check only"
+            session.add(claim)
+            continue
+        if claim.kind not in CHECKED_KINDS or claim.source != "pdf":
+            continue
+        question = verification_question(claim)
+        number = None
+        for existing, asked in questions.items():
+            if asked == question:
+                number = existing
+        if number is None:
+            number = len(questions) + 1
+            questions[number] = question
+            claims_for_question[number] = []
+        claims_for_question[number].append(claim.id)
+    return questions, claims_for_question
+
+
+def save_results(toolbox: dict, claims_for_question: dict) -> dict:
+    counts = {}
+    with db.get_session() as session:
+        for number, claim_ids in claims_for_question.items():
+            found = toolbox["answers"].get(number)
+            # if the provider failed, an unanswered claim was never really checked: leave it pending
+            if found is None and toolbox["error"]:
+                continue
+            for claim_id in claim_ids:
+                claim = session.get(Claim, claim_id)
+                status, note = compare(claim, found)
+                claim.status = status
+                claim.verifier_note = note
+                if found is not None and found["found"]:
+                    if found["value"] is not None:
+                        claim.verifier_value = found["value"]
+                    else:
+                        claim.verifier_value = found["value_low"]
+                    claim.verifier_document_id = found["document_id"]
+                    claim.verifier_page = found["page"]
+                session.add(claim)
+                counts[status] = counts.get(status, 0) + 1
+        session.commit()
+    return counts
+
+
+def computed_inputs(claim: Claim) -> dict | None:
+    # run_python saves the inputs as the code's first line: # inputs: {"q2": "claim 12"}
+    prefix = "# inputs: "
+    if not claim.code:
+        return None
+    first_line = claim.code.splitlines()[0]
+    if not first_line.startswith(prefix):
+        return None
+    try:
+        inputs = json.loads(first_line[len(prefix):])
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(inputs, dict):
+        return None
+    return inputs
+
+
+def input_status(session, claim: Claim, reference: str) -> str:
+    words = reference.split()
+    if len(words) == 2 and words[0] == "claim" and words[1].isdigit():
+        used = session.get(Claim, int(words[1]))
+        if used is None or used.run_id != claim.run_id or used.company != claim.company:
+            return "unconfirmed"
+        return used.status
+    if len(words) == 4 and words[0] == "xbrl":
+        fact = session.exec(select(XbrlFact).where(XbrlFact.company == claim.company, XbrlFact.metric == words[1],
+                                                   XbrlFact.period == words[2], XbrlFact.basis == words[3])).first()
+        if fact is not None and fact.checks_passed:
+            return "verified"
+    return "unconfirmed"
+
+
+def check_computed(session, claim: Claim) -> tuple[str, str]:
+    # the stored inputs never change, so running the code again would give the same result;
+    # what can go wrong is an input that failed verification
+    inputs = computed_inputs(claim)
+    if not inputs:
+        return "unconfirmed", "the code has no inputs to check"
+    waiting = False
+    not_verified = []
+    for reference in inputs.values():
+        status = input_status(session, claim, str(reference))
+        if status == "disagreed":
+            return "disagreed", f"its input {reference} was disagreed by the verifier"
+        if status == "pending":
+            waiting = True
+        elif status != "verified":
+            not_verified.append(str(reference))
+    if waiting:
+        return "pending", "an input is still waiting for verification"
+    if not_verified:
+        return "unconfirmed", "inputs not verified: " + ", ".join(not_verified)
+    return "verified", "every input is verified or checked XBRL"
+
+
+def check_computed_claims(company: str, run_id: int) -> dict:
+    counts = {}
+    with db.get_session() as session:
+        # in id order, so a claim computed from an earlier computed claim sees its final status
+        claims = session.exec(select(Claim).where(Claim.run_id == run_id, Claim.company == company,
+                                                  Claim.source == "computed", Claim.status == "pending")
+                              .order_by(Claim.id)).all()
+        for claim in claims:
+            status, note = check_computed(session, claim)
+            if status == "pending":
+                continue
+            claim.status = status
+            claim.verifier_note = note
+            session.add(claim)
+            counts[status] = counts.get(status, 0) + 1
+        session.commit()
+    return counts
+
+
+def add_counts(total: dict, more: dict) -> None:
+    for status, count in more.items():
+        total[status] = total.get(status, 0) + count
+
+
+def verify_company(company: str, run_id: int, budget: int | None = None) -> dict:
+    with db.get_session() as session:
+        claims = session.exec(select(Claim).where(Claim.run_id == run_id, Claim.company == company,
+                                                  Claim.status == "pending")).all()
+        questions, claims_for_question = build_questions(session, claims)
+        session.commit()
+    result = {"company": company, "questions": len(questions), "counts": {}, "calls_used": 0, "error": "",
+              "trace_path": None}
+
+    if questions:
+        if budget is None:
+            budget = BASE_CALLS + CALLS_PER_QUESTION * len(questions)
+        toolbox = make_tools(company, run_id, budget, role="verifier")
+        for number, question in questions.items():
+            toolbox["questions"][number] = question["form"]
+        trace = run_agent(toolbox, verifier_prompt(company, questions), budget)
+        result["trace_path"] = str(save_trace(run_id, f"{company}_verifier", trace))
+        result["calls_used"] = budget - toolbox["calls_left"]
+        result["error"] = toolbox["error"]
+        add_counts(result["counts"], save_results(toolbox, claims_for_question))
+
+    # after the pdf claims, because computed claims depend on them
+    add_counts(result["counts"], check_computed_claims(company, run_id))
+    return result

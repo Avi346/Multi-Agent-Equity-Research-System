@@ -36,7 +36,10 @@ def looks_right(content: bytes, path: str) -> bool:
 
 def main() -> None:
     rows = read_manifest()
-    todo = [r for r in rows if r["source_url"] and not (ROOT / r["path"]).exists()]
+    todo = []
+    for row in rows:
+        if row["source_url"] and not (ROOT / row["path"]).exists():
+            todo.append(row)
     print(f"{len(todo)} files to download")
 
     for i, row in enumerate(todo, 1):

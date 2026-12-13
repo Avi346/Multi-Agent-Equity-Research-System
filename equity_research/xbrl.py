@@ -43,15 +43,17 @@ def quarter_end(period: str) -> date:
 
 
 def quarter_contexts(html: str, end: date) -> set[str]:
+    pattern = r"<xbrli:context\s+id=['\"]([^'\"]+)['\"][^>]*>(.*?)</xbrli:context>"
     found = set()
-    for context_id, body in re.findall(r"<xbrli:context\s+id=['\"]([^'\"]+)['\"][^>]*>(.*?)</xbrli:context>", html, re.DOTALL):
+    for context_id, body in re.findall(pattern, html, re.DOTALL):
         if "xbrldi:" in body:
             continue
-        start = re.search(r"<xbrli:startDate>([\d-]+)", body)
-        stop = re.search(r"<xbrli:endDate>([\d-]+)", body)
-        if not start or not stop:
+        start_match = re.search(r"<xbrli:startDate>([\d-]+)", body)
+        end_match = re.search(r"<xbrli:endDate>([\d-]+)", body)
+        if not start_match or not end_match:
             continue
-        start, stop = date.fromisoformat(start.group(1)), date.fromisoformat(stop.group(1))
+        start = date.fromisoformat(start_match.group(1))
+        stop = date.fromisoformat(end_match.group(1))
         if stop == end and 80 <= (stop - start).days <= 100:
             found.add(context_id)
     return found
@@ -61,7 +63,10 @@ def to_crore(text: str, scale: str | None, sign: str | None) -> float | None:
     number = text.replace(",", "").strip()
     if not re.fullmatch(r"\d+(\.\d+)?", number):
         return None
-    value = float(number) * 10 ** int(scale or 0) / 10**7
+    power = 0
+    if scale:
+        power = int(scale)
+    value = float(number) * 10**power / 10**7
     if sign == "-":
         value = -value
     return round(value, 4)
@@ -72,7 +77,10 @@ def read_facts(path: Path, period: str) -> dict[str, float]:
     contexts = quarter_contexts(html, quarter_end(period))
     facts = {}
     for tag, text in re.findall(r"<ix:nonFraction([^>]*)>(.*?)</ix:nonFraction>", html, re.DOTALL):
-        name = (attribute(tag, "name") or "").split(":")[-1]
+        name = attribute(tag, "name")
+        if name is None:
+            continue
+        name = name.split(":")[-1]
         if name not in METRICS or attribute(tag, "contextRef") not in contexts:
             continue
         text = re.sub(r"<[^>]+>", "", text)
@@ -87,26 +95,37 @@ def is_close(a: float, b: float) -> bool:
 
 
 def has_all(facts: dict[str, float], *names: str) -> bool:
-    return all(name in facts for name in names)
+    for name in names:
+        if name not in facts:
+            return False
+    return True
 
 
 def failed_checks(facts: dict[str, float]) -> list[str]:
     failed = []
-    f = facts
-    if has_all(f, "revenue", "other_income", "total_expenses", "profit_before_exceptional") and not is_close(
-            f["revenue"] + f["other_income"] - f["total_expenses"], f["profit_before_exceptional"]):
-        failed.append("income minus expenses")
-    if has_all(f, "profit_before_exceptional", "exceptional_items", "profit_before_tax") and not is_close(
-            f["profit_before_exceptional"] + f["exceptional_items"], f["profit_before_tax"]):
-        failed.append("exceptional items")
-    if has_all(f, "profit_before_tax", "tax", "profit_continuing") and not is_close(
-            f["profit_before_tax"] - f["tax"], f["profit_continuing"]):
-        failed.append("tax")
-    # the sebi format adds the share of associates after tax, unlike most results pdfs
-    parts = f.get("profit_continuing", 0) + f.get("profit_discontinued", 0) + f.get("share_of_associates", 0)
-    if has_all(f, "profit_continuing", "net_profit") and not is_close(parts, f["net_profit"]):
-        failed.append("net profit")
-    if not MIN_REVENUE_CRORE <= f.get("revenue", 0) <= MAX_REVENUE_CRORE:
+    if has_all(facts, "revenue", "other_income", "total_expenses", "profit_before_exceptional"):
+        income_minus_expenses = facts["revenue"] + facts["other_income"] - facts["total_expenses"]
+        if not is_close(income_minus_expenses, facts["profit_before_exceptional"]):
+            failed.append("income minus expenses")
+
+    if has_all(facts, "profit_before_exceptional", "exceptional_items", "profit_before_tax"):
+        after_exceptional = facts["profit_before_exceptional"] + facts["exceptional_items"]
+        if not is_close(after_exceptional, facts["profit_before_tax"]):
+            failed.append("exceptional items")
+
+    if has_all(facts, "profit_before_tax", "tax", "profit_continuing"):
+        after_tax = facts["profit_before_tax"] - facts["tax"]
+        if not is_close(after_tax, facts["profit_continuing"]):
+            failed.append("tax")
+
+    if has_all(facts, "profit_continuing", "net_profit"):
+        # the sebi format adds the share of associates after tax, unlike most results pdfs
+        parts = facts["profit_continuing"] + facts.get("profit_discontinued", 0) + facts.get("share_of_associates", 0)
+        if not is_close(parts, facts["net_profit"]):
+            failed.append("net profit")
+
+    revenue = facts.get("revenue", 0)
+    if revenue < MIN_REVENUE_CRORE or revenue > MAX_REVENUE_CRORE:
         failed.append("revenue scale")
     return failed
 
@@ -125,7 +144,10 @@ def adjust_for_associates(facts: dict[str, float]) -> dict[str, float]:
 def load_all() -> None:
     db.create_db()
     with open(config.DATA_DIR / "manifest.csv", encoding="utf-8") as f:
-        rows = [row for row in csv.DictReader(f) if row["doc_type"] == "xbrl" and row["downloaded_on"]]
+        rows = []
+        for row in csv.DictReader(f):
+            if row["doc_type"] == "xbrl" and row["downloaded_on"]:
+                rows.append(row)
 
     with db.get_session() as session:
         done = set()
@@ -142,7 +164,10 @@ def load_all() -> None:
                 session.add(XbrlFact(company=row["company"], period=row["period"], basis=row["basis"],
                                      metric=metric, value_crore=value, checks_passed=not failed))
             session.commit()
-            print(f"{row['path']}: {len(facts)} facts, failed checks: {failed or 'none'}")
+            failed_text = "none"
+            if failed:
+                failed_text = ", ".join(failed)
+            print(f"{row['path']}: {len(facts)} facts, failed checks: {failed_text}")
 
 
 if __name__ == "__main__":

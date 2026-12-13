@@ -27,7 +27,7 @@ PROVIDERS = {
 }
 
 MAIN_MODEL = ("nvidia", "moonshotai/kimi-k3.1-pro")
-VERIFIER_MODEL = ("groq", "openai/gpt-oss-120b")
+VERIFIER_MODEL = ("nvidia", "mistralai/mistral-large-4-1t-a52b")
 SMALL_MODEL = ("groq", "openai/gpt-oss-20b")
 VISION_MODEL = ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b")
 

@@ -49,9 +49,12 @@ def section_ranges(toc: list[tuple], last_page: int) -> list[tuple]:
     if not toc:
         return []
 
-    first_page = min(page for _, _, page in toc)
+    first_page = toc[0][2]
+    top_level = toc[0][0]
+    for level, _, page in toc:
+        first_page = min(first_page, page)
+        top_level = min(top_level, level)
     if first_page > 1:
-        top_level = min(level for level, _, _ in toc)
         toc = [(top_level, f"Pages 1-{first_page - 1}", 1)] + toc
 
     ranges = []
@@ -69,7 +72,10 @@ def covers_all_pages(ranges: list[tuple], last_page: int) -> bool:
     covered = set()
     for _, _, start, end in ranges:
         covered.update(range(start, end + 1))
-    return all(page in covered for page in range(1, last_page + 1))
+    for page in range(1, last_page + 1):
+        if page not in covered:
+            return False
+    return True
 
 
 def save_tree(session, document: Document, ranges: list[tuple]) -> list[TreeNode]:
@@ -78,7 +84,9 @@ def save_tree(session, document: Document, ranges: list[tuple]) -> list[TreeNode
     for level, title, start, end in ranges:
         while parents and parents[-1].level >= level:
             parents.pop()
-        parent_id = parents[-1].id if parents else None
+        parent_id = None
+        if parents:
+            parent_id = parents[-1].id
         node = TreeNode(document_id=document.id, parent_id=parent_id, title=title,
                         level=level, page_start=start, page_end=end)
         session.add(node)
@@ -96,8 +104,11 @@ def is_contents_line(line: str) -> bool:
 def find_contents_pages(pages: list[Page]) -> list[Page]:
     found = []
     for page in pages[:15]:
-        lines = page.text.splitlines()
-        if sum(is_contents_line(line) for line in lines) >= 8:
+        count = 0
+        for line in page.text.splitlines():
+            if is_contents_line(line):
+                count += 1
+        if count >= 8:
             found.append(page)
     return found[:3]
 
@@ -106,13 +117,19 @@ def read_contents(pages: list[Page]) -> list[tuple]:
     if not pages:
         return []
 
-    text = "\n\n".join(f"--- page {p.page_number} ---\n{p.tables_md}" for p in pages)
+    parts = []
+    for page in pages:
+        parts.append(f"--- page {page.page_number} ---\n{page.tables_md}")
+    text = "\n\n".join(parts)
     messages = [{"role": "user", "content": CONTENTS_PROMPT + "\n\n" + text}]
     provider, model = config.SMALL_MODEL
     settings = {"reasoning_effort": "low", "max_completion_tokens": 8000}
     reply = llm.call_llm(provider, model, messages, agent="contents", extra_body=settings)
 
-    match = re.search(r"\{.*\}", reply["content"] or "", re.DOTALL)
+    content = reply["content"]
+    if content is None:
+        content = ""
+    match = re.search(r"\{.*\}", content, re.DOTALL)
     if not match:
         return []
     try:
@@ -126,7 +143,9 @@ def read_contents(pages: list[Page]) -> list[tuple]:
     for entry in entries:
         if not isinstance(entry, dict):
             continue
-        title, page, level = entry.get("title"), entry.get("page"), entry.get("level")
+        title = entry.get("title")
+        page = entry.get("page")
+        level = entry.get("level")
         if isinstance(title, str) and title.strip() and isinstance(page, int) and level in (1, 2):
             toc.append((level, " ".join(title.split()), page))
     return toc
@@ -137,35 +156,70 @@ def squash(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text)
 
 
-def match_contents(entries: list[tuple], pages: list[Page]) -> list[tuple]:
-    texts = {p.page_number: squash(p.text) for p in pages}
+def title_on_page(title: str, page: int, texts: dict[int, str]) -> bool:
+    title = squash(title)
+    if len(title) < 3:
+        return False
+    return title in texts.get(page, "")
 
-    def on_page(title, page):
-        title = squash(title)
-        return len(title) >= 3 and title in texts.get(page, "")
+
+def shifts_to_try() -> list[int]:
+    # smallest shift first, so a tie keeps the smaller shift
+    shifts = [0]
+    for size in range(1, 31):
+        if size <= 5:
+            shifts.append(-size)
+        shifts.append(size)
+    return shifts
+
+
+def count_on_page(entries: list[tuple], texts: dict[int, str], per_page: int, shift: int) -> int:
+    count = 0
+    for _, title, page in entries:
+        if title_on_page(title, page // per_page + shift, texts):
+            count += 1
+    return count
+
+
+def pdf_page_of(entry: tuple) -> int:
+    return entry[2]
+
+
+def match_contents(entries: list[tuple], pages: list[Page]) -> list[tuple]:
+    texts = {}
+    for page in pages:
+        texts[page.page_number] = squash(page.text)
 
     # printed page numbers skip the covers, and a pdf of two-page spreads has two printed pages per pdf page
-    best, best_count = None, -1
+    best_per_page = 1
+    best_shift = 0
+    best_count = -1
     for per_page in (1, 2):
-        for shift in sorted(range(-5, 31), key=abs):
-            count = sum(on_page(title, page // per_page + shift) for _, title, page in entries)
+        for shift in shifts_to_try():
+            count = count_on_page(entries, texts, per_page, shift)
             if count > best_count:
-                best, best_count = (per_page, shift), count
-    per_page, shift = best
+                best_per_page = per_page
+                best_shift = shift
+                best_count = count
 
     matched = []
     for level, title, page in entries:
-        pdf_page = page // per_page + shift
-        if on_page(title, pdf_page):
+        pdf_page = page // best_per_page + best_shift
+        if title_on_page(title, pdf_page, texts):
             matched.append((level, title, pdf_page))
 
     if len(matched) < 3:
         return []
-    return sorted(matched, key=lambda entry: entry[2])
+    return sorted(matched, key=pdf_page_of)
 
 
 def page_lines(page: Page) -> list[str]:
-    return [line.strip() for line in page.text.splitlines() if line.strip()]
+    lines = []
+    for line in page.text.splitlines():
+        line = line.strip()
+        if line:
+            lines.append(line)
+    return lines
 
 
 def repeated_lines(pages: list[Page]) -> set[str]:
@@ -174,12 +228,24 @@ def repeated_lines(pages: list[Page]) -> set[str]:
         return set()
     counts = Counter()
     for page in pages:
-        counts.update({squash(line) for line in page_lines(page)})
-    return {line for line, n in counts.items() if n > len(pages) / 2}
+        lines_on_page = set()
+        for line in page_lines(page):
+            lines_on_page.add(squash(line))
+        counts.update(lines_on_page)
+
+    repeated = set()
+    for line, count in counts.items():
+        if count > len(pages) / 2:
+            repeated.add(line)
+    return repeated
 
 
 def without_repeated(page: Page, repeated: set[str]) -> str:
-    return " ".join(line for line in page_lines(page) if squash(line) not in repeated)
+    kept = []
+    for line in page_lines(page):
+        if squash(line) not in repeated:
+            kept.append(line)
+    return " ".join(kept)
 
 
 def page_previews(pages: list[Page]) -> list[str]:
@@ -188,16 +254,20 @@ def page_previews(pages: list[Page]) -> list[str]:
     for page in pages:
         text = re.sub(r"[|#*]|-{3,}", " ", without_repeated(page, repeated))
         text = " ".join(text.split())
-        previews.append(text[:PREVIEW_CHARS] or "(empty page)")
+        if not text:
+            text = "(empty page)"
+        previews.append(text[:PREVIEW_CHARS])
     return previews
 
 
 def blocks_toc(pages: list[Page]) -> list[tuple]:
     previews = page_previews(pages)
-    if len(pages) <= FLAT_MAX_PAGES:
-        return [(1, preview, page.page_number) for page, preview in zip(pages, previews)]
-
     toc = []
+    if len(pages) <= FLAT_MAX_PAGES:
+        for page, preview in zip(pages, previews):
+            toc.append((1, preview, page.page_number))
+        return toc
+
     for i in range(0, len(pages), BLOCK_PAGES):
         block = pages[i:i + BLOCK_PAGES]
         first, last = block[0].page_number, block[-1].page_number
@@ -257,7 +327,10 @@ def summarise_section(text: str) -> str:
     provider, model = config.SMALL_MODEL
     settings = {"reasoning_effort": "low", "max_completion_tokens": 2000}
     reply = llm.call_llm(provider, model, messages, agent="summary", extra_body=settings)
-    summary = " ".join((reply["content"] or "").replace("*", "").split())
+    content = reply["content"]
+    if content is None:
+        content = ""
+    summary = " ".join(content.replace("*", "").split())
     # summaries are only for finding sections, so a figure in one must never be used as a fact
     if has_figures(summary):
         return ""

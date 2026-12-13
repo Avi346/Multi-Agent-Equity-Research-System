@@ -61,11 +61,19 @@ def main(task_name: str, budget: int) -> None:
     with db.get_session() as session:
         claims = session.exec(select(Claim).where(Claim.run_id == run_id)).all()
         for claim in claims:
+            unit = ""
+            if claim.unit:
+                unit = claim.unit
             print(f"- claim {claim.id} [{claim.kind}, {claim.source}] {claim.metric_label} {claim.period} "
-                  f"{claim.basis}: {claim.value} {claim.unit or ''} (doc {claim.document_id} page {claim.page}, "
+                  f"{claim.basis}: {claim.value} {unit} (doc {claim.document_id} page {claim.page}, "
                   f"found with {claim.found_with})")
 
 
 if __name__ == "__main__":
-    task_name = sys.argv[1] if len(sys.argv) > 1 else "one_offs"
-    main(task_name, int(sys.argv[2]) if len(sys.argv) > 2 else 20)
+    task_name = "one_offs"
+    if len(sys.argv) > 1:
+        task_name = sys.argv[1]
+    budget = 20
+    if len(sys.argv) > 2:
+        budget = int(sys.argv[2])
+    main(task_name, budget)

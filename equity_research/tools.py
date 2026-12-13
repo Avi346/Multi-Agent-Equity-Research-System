@@ -13,15 +13,31 @@ from equity_research.db import Claim, Document, Page, Run, TreeNode, XbrlFact
 READ_CHARS = 10000
 SNIPPET_CHARS = 300
 SEARCH_RESULTS = 5
+HINT_CHARS = 300
 CLAIM_KINDS = ["numeric", "range", "categorical", "quote", "not_disclosed"]
 NUMBER = r"\(?\d[\d,]*(?:\.\d+)?\)?"
 MINUS_SIGNS = "-\u2013\u2212"
 
 
-def make_tools(company: str, run_id: int, budget: int) -> dict:
-    return {"company": company, "run_id": run_id, "calls_left": budget,
+# the verifier can read and answer its questions, but it can never write or use claims
+TOOLS_BY_ROLE = {
+    "investigator": ["list_documents", "navigate_tree", "read_page", "search_pages", "get_xbrl_fact",
+                     "calculate", "write_claim", "run_python", "add_lead", "finish"],
+    # no get_xbrl_fact: an answer must quote a page, so XBRL figures would only be remembered, never cited
+    "verifier": ["list_documents", "navigate_tree", "read_page", "search_pages", "answer", "finish"],
+}
+
+
+# what each role saves and with which tool, for the budget messages
+SAVING = {"investigator": ("claims", "write_claim"), "verifier": ("answers", "answer")}
+
+
+def make_tools(company: str, run_id: int, budget: int, role: str = "investigator") -> dict:
+    # the last third of the budget is kept for saving claims (or answers)
+    return {"company": company, "run_id": run_id, "role": role, "allowed": TOOLS_BY_ROLE[role],
+            "calls_left": budget, "writing_reserve": math.ceil(budget / 3), "free_turns": 0,
             "finished": False, "closing": False, "summary": "", "seen": {}, "index": None, "index_pages": [],
-            "calculations": [], "error": "", "pages_read": []}
+            "calculations": [], "error": "", "pages_read": [], "questions": {}, "answers": {}}
 
 
 def own_document(session, toolbox: dict, document_id: int) -> Document | None:
@@ -38,7 +54,9 @@ def list_documents(toolbox: dict) -> str:
     lines = []
     for document in documents:
         lines.append(f"[doc {document.id}] {document.doc_type} {document.period} ({document.num_pages} pages)")
-    return "\n".join(lines) or "No documents."
+    if not lines:
+        return "No documents."
+    return "\n".join(lines)
 
 
 def navigate_tree(toolbox: dict, document_id: int, node_id: int | None = None) -> str:
@@ -54,7 +72,9 @@ def navigate_tree(toolbox: dict, document_id: int, node_id: int | None = None) -
         if node.summary:
             line += f": {node.summary}"
         lines.append(line)
-    return "\n".join(lines) or "No sections here. Use read_page."
+    if not lines:
+        return "No sections here. Use read_page."
+    return "\n".join(lines)
 
 
 def read_page(toolbox: dict, document_id: int, page: int) -> str:
@@ -116,7 +136,9 @@ def search_pages(toolbox: dict, query: str, doc_type: str | None = None, period:
                      f"{snippet(page['text'], query)}")
         if len(lines) == SEARCH_RESULTS:
             break
-    return "\n".join(lines) or "No pages matched."
+    if not lines:
+        return "No pages matched."
+    return "\n".join(lines)
 
 
 def company_fy_end(company: str) -> str:
@@ -136,7 +158,9 @@ def get_xbrl_fact(toolbox: dict, metric: str, period: str, basis: str) -> str:
                                                    XbrlFact.basis == basis)).first()
     if fact is None:
         return f"No XBRL fact for {metric} {period} {basis}."
-    checks = "checks passed" if fact.checks_passed else "checks FAILED, do not use"
+    checks = "checks passed"
+    if not fact.checks_passed:
+        checks = "checks FAILED, do not use"
     return f"XBRL {metric} {period} {basis}: {fact.value_crore} crore ({checks})"
 
 
@@ -169,6 +193,8 @@ REQUIRED_FIELDS = {
 }
 QUOTE_MIN_WORDS = 3
 LOW_BUDGET = 3
+# XBRL facts are already checked and usable like a saved claim, so get_xbrl_fact stays open
+READING_TOOLS = ["list_documents", "navigate_tree", "read_page", "search_pages"]
 
 
 def squash(text: str) -> str:
@@ -189,18 +215,34 @@ def quote_on_page(quote: str, page_texts: list[str]) -> bool:
 
 
 def closest_passage(quote: str, text: str) -> str:
-    # only a hint for the agent's retry; it never counts as a match
-    words = text.split()
+    # only a hint for the agent's retry; it never counts as a match.
+    # whole lines are returned, so a table row comes back complete and can be copied as it is
+    lines = text.splitlines()
+    words = []
+    line_of_word = []
+    for number, line in enumerate(lines):
+        for word in line.split():
+            words.append(word)
+            line_of_word.append(number)
+    if not words:
+        return ""
+
     size = len(quote.split())
-    best = ""
-    best_ratio = 0.0
+    best_start = 0
+    best_ratio = -1.0
     for start in range(max(1, len(words) - size + 1)):
         window = " ".join(words[start:start + size])
         ratio = SequenceMatcher(None, quote.lower(), window.lower()).ratio()
         if ratio > best_ratio:
-            best = window
+            best_start = start
             best_ratio = ratio
-    return best
+
+    best_end = min(best_start + size, len(words)) - 1
+    passage = []
+    for number in range(line_of_word[best_start], line_of_word[best_end] + 1):
+        passage.append(lines[number])
+    passage = " ".join(" ".join(passage).split())
+    return passage[:HINT_CHARS]
 
 
 def written_negative(quote: str, match: re.Match) -> bool:
@@ -240,6 +282,27 @@ def to_crore_if_money(value: float | None, unit: str) -> tuple[float | None, str
     return round(value * factor, 6), "crore"
 
 
+def stored_precision(precision: int | None, unit: str) -> int | None:
+    # precision is counted in the quote's unit; once lakh becomes crore, two more decimals are exact
+    factor = normalise.money_scale(unit)
+    if precision is None or factor is None:
+        return precision
+    return precision - round(math.log10(factor))
+
+
+def stored_figures(fields: dict, precision: int | None) -> dict:
+    unit = fields["unit"]
+    if unit is None:
+        unit = ""
+    value, stored_unit = to_crore_if_money(fields["value"], unit)
+    value_low, _ = to_crore_if_money(fields["value_low"], unit)
+    value_high, _ = to_crore_if_money(fields["value_high"], unit)
+    if stored_unit == "":
+        stored_unit = None
+    return {"value": value, "value_low": value_low, "value_high": value_high,
+            "unit": stored_unit, "precision": stored_precision(precision, unit)}
+
+
 def check_citation(session, toolbox: dict, fields: dict) -> str:
     if own_document(session, toolbox, fields["document_id"]) is None:
         return f"Document {fields['document_id']} is not one of {toolbox['company']}'s documents."
@@ -250,7 +313,10 @@ def check_citation(session, toolbox: dict, fields: dict) -> str:
     if len(fields["quote"].split()) < QUOTE_MIN_WORDS:
         return f"The quote is too short. Copy at least {QUOTE_MIN_WORDS} words from the page."
     if not quote_on_page(fields["quote"], [page.text, page.tables_md]):
-        hint = closest_passage(fields["quote"], page.tables_md or page.text)
+        page_text = page.tables_md
+        if not page_text:
+            page_text = page.text
+        hint = closest_passage(fields["quote"], page_text)
         return (f"The quote is not on page {fields['page']}. Closest text on the page: \"{hint}\". "
                 "Copy the words exactly.")
     return ""
@@ -288,6 +354,24 @@ def check_values(kind: str, fields: dict) -> tuple[str, int | None]:
     return "", None
 
 
+def missing_fields(kind: str, fields: dict) -> list[str]:
+    missing = []
+    for name in REQUIRED_FIELDS[kind]:
+        if fields[name] in [None, ""]:
+            missing.append(name)
+    return missing
+
+
+def parse_numbers(fields: dict) -> bool:
+    try:
+        for name in ["value", "value_low", "value_high"]:
+            if fields[name] is not None:
+                fields[name] = float(str(fields[name]).replace(",", ""))
+    except ValueError:
+        return False
+    return True
+
+
 def write_claim(toolbox: dict, kind: str, statement: str, metric_label: str, period: str, basis: str = "",
                 document_id: int | None = None, page: int | None = None, quote: str | None = None,
                 value: float | None = None, value_low: float | None = None, value_high: float | None = None,
@@ -296,17 +380,10 @@ def write_claim(toolbox: dict, kind: str, statement: str, metric_label: str, per
         return f"Rejected: kind must be one of {', '.join(CLAIM_KINDS)}."
     fields = {"document_id": document_id, "page": page, "quote": quote, "value": value,
               "value_low": value_low, "value_high": value_high, "unit": unit, "label": label}
-    missing = []
-    for name in REQUIRED_FIELDS[kind]:
-        if fields[name] in [None, ""]:
-            missing.append(name)
+    missing = missing_fields(kind, fields)
     if missing:
         return f"Rejected: a {kind} claim needs {', '.join(missing)}."
-    try:
-        for name in ["value", "value_low", "value_high"]:
-            if fields[name] is not None:
-                fields[name] = float(str(fields[name]).replace(",", ""))
-    except ValueError:
+    if not parse_numbers(fields):
         return "Rejected: values must be plain numbers."
     normal_period = normalise.to_period(period, company_fy_end(toolbox["company"]))
     if normal_period is None:
@@ -321,16 +398,18 @@ def write_claim(toolbox: dict, kind: str, statement: str, metric_label: str, per
             reason, precision = check_values(kind, fields)
             if reason:
                 return f"Rejected: {reason}"
-        missing = unsupported_statement_numbers(statement, quote or "", fields["value"])
+        quote_text = quote
+        if quote_text is None:
+            quote_text = ""
+        missing = unsupported_statement_numbers(statement, quote_text, fields["value"])
         if missing:
             return (f"Rejected: the statement has numbers that are not in the quote ({', '.join(missing)}). "
                     "Only state figures the quote shows.")
-        stored_value, stored_unit = to_crore_if_money(fields["value"], unit or "")
-        stored_low, _ = to_crore_if_money(fields["value_low"], unit or "")
-        stored_high, _ = to_crore_if_money(fields["value_high"], unit or "")
+        stored = stored_figures(fields, precision)
         claim = Claim(run_id=toolbox["run_id"], company=toolbox["company"], kind=kind, statement=statement,
-                      metric_label=metric_label, value=stored_value, value_low=stored_low, value_high=stored_high,
-                      label=label, unit=stored_unit or None, precision=precision, period=normal_period,
+                      metric_label=metric_label, value=stored["value"], value_low=stored["value_low"],
+                      value_high=stored["value_high"], label=label, unit=stored["unit"],
+                      precision=stored["precision"], period=normal_period,
                       basis=normalise.to_basis(basis), document_id=document_id, page=page, quote=quote,
                       quote_found=kind != "not_disclosed", found_with=toolbox["seen"].get((document_id, page)))
         session.add(claim)
@@ -419,10 +498,16 @@ def run_python(toolbox: dict, code: str, inputs: dict, statement: str, metric_la
     result = outcome["result"]
     if isinstance(result, bool) or not isinstance(result, int | float) or not math.isfinite(result):
         return f"Output:\n{outcome['stdout']}\nresult = {result!r}. Set result to one number to save it as a claim."
+    stored_unit = unit
+    if stored_unit == "":
+        stored_unit = None
+    normal_period = normalise.to_period(period, company_fy_end(toolbox["company"]))
+    if normal_period is None:
+        normal_period = period
     with db.get_session() as session:
         claim = Claim(run_id=toolbox["run_id"], company=toolbox["company"], kind="numeric", statement=statement,
-                      metric_label=metric_label, value=result, unit=unit or None,
-                      period=normalise.to_period(period, company_fy_end(toolbox["company"])) or period,
+                      metric_label=metric_label, value=result, unit=stored_unit,
+                      period=normal_period,
                       basis=normalise.to_basis(basis), source="computed",
                       code=f"# inputs: {json.dumps(inputs)}\n{code}")
         session.add(claim)
@@ -443,17 +528,76 @@ def add_lead(toolbox: dict, description: str, where_to_look: str) -> str:
     return "Lead saved."
 
 
+def answer(toolbox: dict, question: int, found: bool, value: float | None = None, value_low: float | None = None,
+           value_high: float | None = None, label: str | None = None, unit: str | None = None,
+           document_id: int | None = None, page: int | None = None, quote: str | None = None,
+           column: str | None = None) -> str:
+    # the verifier's answers go through the same checks as claims, but are kept in its toolbox, not saved
+    try:
+        question = int(question)
+    except (TypeError, ValueError):
+        return "Not saved: question must be a question number."
+    form = toolbox["questions"].get(question)
+    if form is None:
+        return f"Not saved: there is no question {question}."
+    if not isinstance(found, bool):
+        return "Not saved: found must be true or false."
+    if not found:
+        toolbox["answers"][question] = {"found": False}
+        return f"Answer to question {question} saved: not found."
+    if form == "label":
+        kind = "categorical"
+    elif value_low is not None or value_high is not None:
+        kind = "range"
+    else:
+        kind = "numeric"
+    fields = {"document_id": document_id, "page": page, "quote": quote, "value": value,
+              "value_low": value_low, "value_high": value_high, "unit": unit, "label": label}
+    missing = missing_fields(kind, fields)
+    if missing:
+        return f"Not saved: this answer needs {', '.join(missing)}."
+    if not parse_numbers(fields):
+        return "Not saved: values must be plain numbers."
+    with db.get_session() as session:
+        reason = check_citation(session, toolbox, fields)
+    if reason:
+        return f"Not saved: {reason}"
+    reason, precision = check_values(kind, fields)
+    if reason:
+        return f"Not saved: {reason}"
+    stored = stored_figures(fields, precision)
+    toolbox["answers"][question] = {"found": True, "kind": kind, "value": stored["value"],
+                                    "value_low": stored["value_low"], "value_high": stored["value_high"],
+                                    "label": label, "unit": stored["unit"], "precision": stored["precision"],
+                                    "document_id": document_id, "page": page, "column": column}
+    return f"Answer to question {question} saved."
+
+
+MONTH = (r"(january|february|march|april|may|june|july|august|september|october|november|december"
+         r"|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\b\.?")
+
+
+PERIOD_PART = r"([1-4]Q|Q[1-4]|H[12]|9M|M9)"
+FY_LABEL = r"\b" + PERIOD_PART + r"?\s?FY\s?'?\d{2,4}([-\u2013/]\d{2,4})?(\s?" + PERIOD_PART + r")?\b"
+
+
 def without_labels(text: str) -> str:
-    # claim ids, period labels and years are not figures
-    text = re.sub(r"\bclaims?\s+\d+(\s*(,|and|&|to|-|\u2013)\s*\d+)*", " ", text)
+    # claim ids, period labels (Q2 FY27, Q2FY27, FY2026-27), dates and years are not figures
+    text = re.sub(r"\bclaims?\s+\d+(\s*(,|and|&|to|-|\u2013)\s*\d+)*", " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"\b" + MONTH + r"\s+\d{1,2}(st|nd|rd|th)?\b", " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"\b\d{1,2}(st|nd|rd|th)?\s+" + MONTH, " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"\b\d{1,2}[./-]\d{1,2}[./-](19|20)\d{2}\b", " ", text)
     text = re.sub(r"\b(19|20)\d{2}\s*[-\u2013/]\s*\d{2,4}\b", " ", text)
-    text = re.sub(r"\bFY\s?'?\d{2,4}(Q[1-4]|H[12]|M9)?\b|\b(Q[1-4]|H[12]|9M|M9)\b", " ", text)
+    text = re.sub(FY_LABEL, " ", text)
+    # a lone "9M" could be 9 million, so it only counts as a label next to FY (handled above)
+    text = re.sub(r"\b([1-4]Q|Q[1-4]|H[12])\b", " ", text)
     return re.sub(r"\b(19|20)\d{2}\b", " ", text)
 
 
 def finish(toolbox: dict, summary: str) -> str:
-    # figures belong in claims, so the summary may only point to them ("claim 3") and name periods
-    if re.search(r"\d", without_labels(summary)):
+    # figures belong in claims, so the summary may only point to them ("claim 3") and name periods;
+    # the verifier's summary is never used, so it has no such rule
+    if toolbox["role"] == "investigator" and re.search(r"\d", without_labels(summary)):
         return "Not finished: keep numbers out of the summary and refer to claims instead, like 'see claim 3'."
     toolbox["finished"] = True
     toolbox["summary"] = summary
@@ -470,6 +614,7 @@ TOOLS = {
     "write_claim": write_claim,
     "run_python": run_python,
     "add_lead": add_lead,
+    "answer": answer,
     "finish": finish,
 }
 
@@ -478,20 +623,45 @@ def is_done(toolbox: dict) -> bool:
     return toolbox["finished"] or toolbox["calls_left"] <= 0
 
 
+def pages_read_text(toolbox: dict) -> str:
+    pages = []
+    for document_id, page in toolbox["pages_read"]:
+        pages.append(f"doc {document_id} page {page}")
+    if not pages:
+        return "none"
+    return ", ".join(pages)
+
+
+def reopens_a_page(toolbox: dict, name: str, args: dict | None) -> bool:
+    # older results get shortened, so an agent must be able to look again at what it is saving from
+    if name != "read_page" or not isinstance(args, dict):
+        return False
+    return (args.get("document_id"), args.get("page")) in toolbox["pages_read"]
+
+
 def run_tool(toolbox: dict, name: str, args: dict | str) -> str:
     if toolbox["finished"]:
         return "The investigation is finished. No more tool calls."
     # finish is free, so an agent that ran out of budget can still end with a summary
     if toolbox["calls_left"] <= 0 and name != "finish":
         return "Budget used up. No more tool calls. Call finish now."
-    if name != "finish":
-        toolbox["calls_left"] -= 1
     if isinstance(args, str):
         try:
-            args = json.loads(args or "{}")
+            if args == "":
+                args = "{}"
+            args = json.loads(args)
         except json.JSONDecodeError:
             args = None
-    if name not in TOOLS:
+    saved, save_tool = SAVING[toolbox["role"]]
+    # refusing a read costs nothing, so a turn of several reads cannot eat the calls kept for claims
+    reading_closed = toolbox["calls_left"] <= toolbox["writing_reserve"]
+    if name in READING_TOOLS and reading_closed and not reopens_a_page(toolbox, name, args):
+        return (f"Reading new pages is closed: the rest of the budget is for saving {saved}. You can still open "
+                f"a page you already read with read_page ({pages_read_text(toolbox)}). Use {save_tool}, then call "
+                f"finish.\n(tool calls left: {toolbox['calls_left']})")
+    if name != "finish":
+        toolbox["calls_left"] -= 1
+    if name not in TOOLS or name not in toolbox["allowed"]:
         result = f"Unknown tool {name}."
     elif not isinstance(args, dict):
         result = f"The arguments for {name} were not a valid JSON object."
@@ -501,6 +671,9 @@ def run_tool(toolbox: dict, name: str, args: dict | str) -> str:
         except TypeError as error:
             result = f"Bad arguments for {name}: {error}"
     left = toolbox["calls_left"]
+    if left == toolbox["writing_reserve"] and not toolbox["finished"]:
+        return (f"{result}\n(tool calls left: {left}. Reading new pages is now closed; pages you already read "
+                f"can still be opened again. Save your {saved}, then call finish.)")
     if 0 < left <= LOW_BUDGET and not toolbox["finished"]:
-        return f"{result}\n(tool calls left: {left}. Save your remaining claims now, then call finish.)"
+        return f"{result}\n(tool calls left: {left}. Save your remaining {saved} now, then call finish.)"
     return f"{result}\n(tool calls left: {left})"

@@ -9,16 +9,27 @@ import openai
 from equity_research import config
 
 _clients = {}
-_limits = {name: threading.Semaphore(p["max_concurrent"]) for name, p in config.PROVIDERS.items()}
+def provider_limits() -> dict:
+    # how many calls each provider may have open at once
+    limits = {}
+    for name, provider in config.PROVIDERS.items():
+        limits[name] = threading.Semaphore(provider["max_concurrent"])
+    return limits
+
+
+_limits = provider_limits()
 _log_lock = threading.Lock()
 SERVER_BUSY_WAIT = 15
+# replies are streamed, so this is the longest silence allowed between two pieces, not the length of a call
+STALL_SECONDS = 60
 
 
 def get_client(provider: str) -> openai.OpenAI:
     if provider not in _clients:
         p = config.PROVIDERS[provider]
         _clients[provider] = openai.OpenAI(
-            base_url=p["base_url"], api_key=os.environ[p["key_env"]], max_retries=0
+            base_url=p["base_url"], api_key=os.environ[p["key_env"]], max_retries=0,
+            timeout=STALL_SECONDS,
         )
     return _clients[provider]
 
@@ -50,7 +61,8 @@ def call_llm(
         write_log(provider, model, run_id, agent, saved["usage"], 0.0, 0.0, cache_hit=True)
         return saved["message"]
 
-    kwargs = {"model": model, "messages": messages, "temperature": temperature}
+    kwargs = {"model": model, "messages": messages, "temperature": temperature,
+              "stream": True, "stream_options": {"include_usage": True}}
     if tools:
         kwargs["tools"] = tools
     if extra_body:
@@ -61,35 +73,66 @@ def call_llm(
         waited = time.time() - start
         for attempt in range(config.MAX_RETRIES):
             try:
-                response = get_client(provider).chat.completions.create(**kwargs)
+                stream = get_client(provider).chat.completions.create(**kwargs)
+                result, usage = read_stream(stream)
                 break
-            except (openai.RateLimitError, openai.APIConnectionError, openai.InternalServerError) as error:
-                if attempt == config.MAX_RETRIES - 1:
+            except openai.APIError as error:
+                if not worth_retrying(error) or attempt == config.MAX_RETRIES - 1:
                     raise
                 if isinstance(error, openai.RateLimitError):
                     sleep_for = 60
-                elif isinstance(error, openai.InternalServerError):
-                    sleep_for = SERVER_BUSY_WAIT * (attempt + 1)
                 else:
-                    sleep_for = 2**attempt
+                    sleep_for = SERVER_BUSY_WAIT * (attempt + 1)
                 time.sleep(sleep_for)
                 waited += sleep_for
-
-    message = response.choices[0].message
-    result = {
-        "content": message.content,
-        "tool_calls": [tc.model_dump() for tc in message.tool_calls] if message.tool_calls else None,
-    }
-    usage = {
-        "prompt_tokens": response.usage.prompt_tokens if response.usage else 0,
-        "completion_tokens": response.usage.completion_tokens if response.usage else 0,
-    }
 
     cache_file.parent.mkdir(parents=True, exist_ok=True)
     cache_file.write_text(json.dumps({"message": result, "usage": usage}), encoding="utf-8")
 
     write_log(provider, model, run_id, agent, usage, time.time() - start, waited, cache_hit=False)
     return result
+
+
+def worth_retrying(error: openai.APIError) -> bool:
+    if isinstance(error, (openai.RateLimitError, openai.APIConnectionError, openai.InternalServerError)):
+        return True
+    # an error sent in the middle of a stream has no status code; other coded errors (400, 401) are our request's fault
+    return not isinstance(error, openai.APIStatusError)
+
+
+def read_stream(stream) -> tuple[dict, dict]:
+    content = ""
+    calls = {}
+    usage = {"prompt_tokens": 0, "completion_tokens": 0}
+    for chunk in stream:
+        if chunk.usage:
+            usage = {"prompt_tokens": chunk.usage.prompt_tokens, "completion_tokens": chunk.usage.completion_tokens}
+        for choice in chunk.choices:
+            delta = choice.delta
+            if delta.content:
+                content += delta.content
+            # a tool call arrives in pieces: the id and name first, then the arguments a bit at a time
+            pieces = delta.tool_calls
+            if pieces is None:
+                pieces = []
+            for part in pieces:
+                if part.index not in calls:
+                    calls[part.index] = {"id": "", "type": "function", "function": {"name": "", "arguments": ""}}
+                call = calls[part.index]
+                if part.id:
+                    call["id"] = part.id
+                if part.function and part.function.name:
+                    call["function"]["name"] += part.function.name
+                if part.function and part.function.arguments:
+                    call["function"]["arguments"] += part.function.arguments
+    tool_calls = None
+    if calls:
+        tool_calls = []
+        for index in sorted(calls):
+            tool_calls.append(calls[index])
+    if content == "":
+        content = None
+    return {"content": content, "tool_calls": tool_calls}, usage
 
 
 def write_log(provider, model, run_id, agent, usage, seconds, seconds_waiting, cache_hit):

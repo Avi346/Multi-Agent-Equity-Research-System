@@ -23,8 +23,14 @@ def main() -> None:
             pages = session.exec(query).all()
             nodes = session.exec(select(TreeNode).where(TreeNode.document_id == document.id)).all()
 
-            methods[document.doc_type, document.tree_method or "failed"] += 1
-            ranges = [(n.level, n.title, n.page_start, n.page_end) for n in nodes]
+            method = document.tree_method
+            if not method:
+                method = "failed"
+            methods[document.doc_type, method] += 1
+
+            ranges = []
+            for node in nodes:
+                ranges.append((node.level, node.title, node.page_start, node.page_end))
             if nodes and not covers_all_pages(ranges, len(pages)):
                 uncovered.append(document.path)
             if len(pages) <= 2:
@@ -39,19 +45,29 @@ def main() -> None:
              "| type | documents | " + " | ".join(METHODS) + " |",
              "|---" * (len(METHODS) + 2) + "|"]
     for doc_type in TYPES:
-        counts = [methods[doc_type, method] for method in METHODS]
-        lines.append(f"| {doc_type} | {sum(counts)} | " + " | ".join(str(c) for c in counts) + " |")
+        cells = []
+        total = 0
+        for method in METHODS:
+            cells.append(str(methods[doc_type, method]))
+            total += methods[doc_type, method]
+        lines.append(f"| {doc_type} | {total} | " + " | ".join(cells) + " |")
     lines += ["", f"Documents with pages outside their tree: {len(uncovered)}"]
-    lines += [f"- {path}" for path in uncovered]
+    for path in uncovered:
+        lines.append(f"- {path}")
 
     lines += ["", "## Pages", "", "| type | pages | read by vision | near empty in pdf |",
               "|---|---|---|---|"]
     for doc_type in TYPES:
-        row = [page_counts[doc_type, key] for key in ["pages", "vision", "near empty"]]
-        lines.append(f"| {doc_type} | " + " | ".join(str(n) for n in row) + " |")
+        cells = []
+        for key in ["pages", "vision", "near empty"]:
+            cells.append(str(page_counts[doc_type, key]))
+        lines.append(f"| {doc_type} | " + " | ".join(cells) + " |")
 
     lines += ["", "## Very short documents (2 pages or fewer)", ""]
-    lines += [f"- {item}" for item in short] or ["None"]
+    if not short:
+        lines.append("None")
+    for item in short:
+        lines.append(f"- {item}")
 
     REPORT.parent.mkdir(parents=True, exist_ok=True)
     REPORT.write_text("\n".join(lines) + "\n", encoding="utf-8")

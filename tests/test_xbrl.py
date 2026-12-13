@@ -15,7 +15,9 @@ def context(context_id, start, end, segment=""):
 
 
 def fact(name, context_id, value, scale="7", sign=""):
-    sign_attr = f" sign='{sign}'" if sign else ""
+    sign_attr = ""
+    if sign:
+        sign_attr = f" sign='{sign}'"
     return (f"<ix:nonFraction name='in-capmkt:{name}' contextRef='{context_id}' unitRef='INR' "
             f"scale='{scale}'{sign_attr}>{value}</ix:nonFraction>")
 

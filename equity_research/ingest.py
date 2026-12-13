@@ -28,7 +28,10 @@ def load_pages(document: Document) -> list[Page]:
 def ingest_all() -> None:
     db.create_db()
     with open(config.DATA_DIR / "manifest.csv", encoding="utf-8") as f:
-        rows = [r for r in csv.DictReader(f) if r["path"].endswith(".pdf") and r["downloaded_on"]]
+        rows = []
+        for row in csv.DictReader(f):
+            if row["path"].endswith(".pdf") and row["downloaded_on"]:
+                rows.append(row)
 
     with db.get_session() as session:
         done = set(session.exec(select(Document.path)).all())
@@ -55,4 +58,7 @@ if __name__ == "__main__":
     ingest_all()
     build_trees()
     summarise_nodes()
-    transcribe_all(int(sys.argv[1]) if len(sys.argv) > 1 else 0)
+    max_pages = 0
+    if len(sys.argv) > 1:
+        max_pages = int(sys.argv[1])
+    transcribe_all(max_pages)

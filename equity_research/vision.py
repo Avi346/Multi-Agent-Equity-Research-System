@@ -10,17 +10,22 @@ from equity_research.pdf_text import NEAR_EMPTY_CHARS, open_pdf
 
 
 def invisible_share(page: pymupdf.Page) -> float:
-    total = hidden = 0
+    total = 0
+    hidden = 0
     for span in page.get_texttrace():
         total += len(span["chars"])
         # type 3 is invisible text: the OCR layer a scanner puts over the image
         if span["type"] == 3:
             hidden += len(span["chars"])
-    return hidden / total if total else 0.0
+    if total == 0:
+        return 0.0
+    return hidden / total
 
 
 def needs_vision(page: pymupdf.Page) -> bool:
-    return len(page.get_text().strip()) < NEAR_EMPTY_CHARS or invisible_share(page) > 0.5
+    if len(page.get_text().strip()) < NEAR_EMPTY_CHARS:
+        return True
+    return invisible_share(page) > 0.5
 
 
 VISION_PROMPT = """Transcribe this page from an Indian company filing exactly as printed.
@@ -44,7 +49,10 @@ def transcribe_image(image: str) -> str:
     provider, model = config.VISION_MODEL
     no_thinking = {"chat_template_kwargs": {"enable_thinking": False}}
     reply = llm.call_llm(provider, model, messages, agent="vision", extra_body=no_thinking)
-    return (reply["content"] or "").strip()
+    content = reply["content"]
+    if content is None:
+        return ""
+    return content.strip()
 
 
 def find_scanned_pages(session) -> list[tuple[Document, Page]]:
@@ -67,7 +75,9 @@ def transcribe_all(max_pages: int, workers: int = 1) -> None:
         for start in range(0, len(todo), workers):
             batch = todo[start:start + workers]
             # render here: pymupdf is not thread safe, only the API calls run in parallel
-            images = [page_image(document.path, row.page_number) for document, row in batch]
+            images = []
+            for document, row in batch:
+                images.append(page_image(document.path, row.page_number))
             with ThreadPoolExecutor(workers) as pool:
                 texts = list(pool.map(transcribe_image, images))
             for (document, row), text in zip(batch, texts):

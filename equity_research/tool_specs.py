@@ -1,3 +1,6 @@
+from equity_research.tools import TOOLS_BY_ROLE
+
+
 def spec(name: str, description: str, properties: dict, required: list[str]) -> dict:
     return {"type": "function",
             "function": {"name": name, "description": description,
@@ -44,6 +47,22 @@ TOOL_SPECS = [
          ["code", "inputs", "statement", "metric_label", "period"]),
     spec("add_lead", "Note something worth following up, and where to look for it.",
          {"description": TEXT, "where_to_look": TEXT}, ["description", "where_to_look"]),
+    spec("answer", "Answer one of your questions with what you found. The quote must be copied exactly from "
+         "the cited page, and the value must appear in it as written. Give value_low and value_high instead of "
+         "value if the filing gives a range. If the filings do not give it, set found to false.",
+         {"question": INTEGER, "found": {"type": "boolean"}, "value": NUMBER, "value_low": NUMBER,
+          "value_high": NUMBER, "label": TEXT, "unit": TEXT, "document_id": INTEGER, "page": INTEGER,
+          "quote": {"type": "string", "description": "One continuous passage copied exactly from the page, with nothing added and no parts joined with '...'."},
+          "column": {"type": "string", "description": "The column heading you read the value from."}},
+         ["question", "found"]),
     spec("finish", "End the investigation with a short summary of what you found. Put no numbers in it; refer "
          "to your claims instead, like 'see claim 3'.", {"summary": TEXT}, ["summary"]),
 ]
+
+
+def specs_for(role: str) -> list[dict]:
+    specs = []
+    for item in TOOL_SPECS:
+        if item["function"]["name"] in TOOLS_BY_ROLE[role]:
+            specs.append(item)
+    return specs

@@ -55,8 +55,15 @@ def period_from_label(text: str) -> str | None:
     if not match:
         return None
     before, first_year, second_year, after = match.groups()
-    year = short_year(second_year or first_year)
-    part = (before or after or "").upper()
+    year_text = first_year
+    if second_year:
+        year_text = second_year
+    year = short_year(year_text)
+    part = ""
+    if before:
+        part = before.upper()
+    elif after:
+        part = after.upper()
     if part == "9M":
         part = "M9"
     return f"FY{year:02d}{part}"

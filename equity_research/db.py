@@ -70,7 +70,9 @@ class Claim(SQLModel, table=True):
     found_with: str | None = None
     code: str | None = None
     verifier_value: float | None = None
+    verifier_document_id: int | None = None
     verifier_page: int | None = None
+    verifier_note: str | None = None
     retries: int = 0
     status: str = "pending"
 

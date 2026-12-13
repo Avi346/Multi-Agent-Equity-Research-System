@@ -1,7 +1,9 @@
+import shutil
+
 import pytest
 from sqlmodel import Session, SQLModel, create_engine
 
-from equity_research import db
+from equity_research import config, db
 from equity_research.db import Document, Page, Run, TreeNode, XbrlFact
 from equity_research.tools import make_tools
 
@@ -14,8 +16,10 @@ RESULTS_PAGE = ("Statement of standalone financial results for the quarter ended
 
 
 @pytest.fixture
-def toolbox(monkeypatch):
-    engine = create_engine("sqlite://")
+def toolbox(monkeypatch, tmp_path):
+    # a database file like the real one, so each thread (parallel investigator) gets its own connection;
+    # a single shared in-memory connection lets one thread's rollback undo another thread's write
+    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}", connect_args={"check_same_thread": False})
     SQLModel.metadata.create_all(engine)
     monkeypatch.setattr(db, "engine", engine)
     with Session(engine) as session:
@@ -36,3 +40,11 @@ def toolbox(monkeypatch):
                              value_crore=12000.0))
         session.commit()
     return make_tools("hero", run_id=1, budget=20)
+
+
+@pytest.fixture
+def project_dir(tmp_path, monkeypatch):
+    shutil.copytree(config.ROOT_DIR / "prompts", tmp_path / "prompts")
+    shutil.copytree(config.ROOT_DIR / "skills", tmp_path / "skills")
+    monkeypatch.setattr(config, "ROOT_DIR", tmp_path)
+    return tmp_path

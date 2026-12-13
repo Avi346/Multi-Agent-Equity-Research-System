@@ -19,7 +19,10 @@ def split_words(chars: list[dict]) -> list[tuple[pymupdf.Rect, str]]:
             rect, text = None, ""
             continue
         box = pymupdf.Rect(char["bbox"])
-        rect = box if rect is None else rect | box
+        if rect is None:
+            rect = box
+        else:
+            rect = rect | box
         text += char["c"]
     if text:
         words.append((rect, text))
@@ -43,9 +46,13 @@ def words_by_direction(page: pymupdf.Page) -> dict[tuple, list[tuple]]:
     return groups
 
 
+def bottom_then_left(word: tuple) -> tuple:
+    return (word[3], word[0])
+
+
 def group_lines(words: list[tuple]) -> list[list[tuple]]:
     lines = []
-    for word in sorted(words, key=lambda w: (w[3], w[0])):
+    for word in sorted(words, key=bottom_then_left):
         if lines:
             first = lines[-1][0]
             if abs(word[3] - first[3]) <= LINE_GAP * (first[3] - first[1]):

@@ -20,6 +20,7 @@ def test_text_share_counts_only_real_text_pages(tmp_path):
 
 def test_check_splits_flags_wrong_counts():
     rows = [{"sector": "cement", "company": "a", "split": "dev"}]
-    rows += [{"sector": "cement", "company": f"t{i}", "split": "test"} for i in range(5)]
+    for number in range(5):
+        rows.append({"sector": "cement", "company": f"t{number}", "split": "test"})
     rows += [{"sector": "autos", "company": "b", "split": "test"}]
     assert check_splits(rows) == ["autos: 0 dev, 1 test"]

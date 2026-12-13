@@ -1,12 +1,10 @@
 import json
-import shutil
 
 import httpx
 import openai
-import pytest
 from sqlmodel import Session
 
-from equity_research import config, db, llm
+from equity_research import db, llm
 from equity_research.agents import (
     compact,
     investigator,
@@ -71,14 +69,6 @@ def scripted_llm(replies, seen):
     return fake_call_llm
 
 
-@pytest.fixture
-def project_dir(tmp_path, monkeypatch):
-    shutil.copytree(config.ROOT_DIR / "prompts", tmp_path / "prompts")
-    shutil.copytree(config.ROOT_DIR / "skills", tmp_path / "skills")
-    monkeypatch.setattr(config, "ROOT_DIR", tmp_path)
-    return tmp_path
-
-
 def test_investigator_runs_tools_until_finish(toolbox, project_dir, monkeypatch):
     replies = [
         {"content": "", "tool_calls": [tool_call("a", "read_page", '{"document_id": 1, "page": 1}')]},
@@ -106,10 +96,13 @@ def test_investigator_runs_tools_until_finish(toolbox, project_dir, monkeypatch)
     assert result["trace_path"].parent == project_dir / "traces"
 
 
+XBRL_ARGS = '{"metric": "revenue", "period": "FY27Q2", "basis": "standalone"}'
+
+
 def test_investigator_stops_when_the_budget_runs_out(toolbox, project_dir, monkeypatch):
     replies = []
     for number in range(10):
-        replies.append({"content": "", "tool_calls": [tool_call(str(number), "list_documents", "{}")]})
+        replies.append({"content": "", "tool_calls": [tool_call(str(number), "get_xbrl_fact", XBRL_ARGS)]})
     monkeypatch.setattr(llm, "call_llm", scripted_llm(replies, []))
 
     result = investigator("hero", ["Look around."], run_id=1, budget=3)
@@ -118,10 +111,35 @@ def test_investigator_stops_when_the_budget_runs_out(toolbox, project_dir, monke
     assert len(replies) == 6
 
 
+def test_refused_reads_are_free_but_cannot_loop_forever(toolbox, project_dir, monkeypatch):
+    replies = []
+    for number in range(20):
+        replies.append({"content": "", "tool_calls": [tool_call(str(number), "list_documents", "{}")]})
+    monkeypatch.setattr(llm, "call_llm", scripted_llm(replies, []))
+
+    result = investigator("hero", ["Look around."], run_id=1, budget=6)
+
+    # 4 reads before the reserve of 2, then 3 free turns of refused reads, then the closing turn
+    assert result["calls_used"] == 4 and not result["finished"]
+    assert len(replies) == 20 - 8
+
+
+def test_a_rejected_finish_cannot_loop_forever(toolbox, project_dir, monkeypatch):
+    replies = []
+    for number in range(20):
+        replies.append({"content": "", "tool_calls": [tool_call(str(number), "finish", '{"summary": "PAT was 45"}')]})
+    monkeypatch.setattr(llm, "call_llm", scripted_llm(replies, []))
+
+    result = investigator("hero", ["Look around."], run_id=1, budget=20)
+
+    assert result["calls_used"] == 0 and not result["finished"]
+    assert len(replies) == 20 - 4
+
+
 def test_an_agent_out_of_budget_gets_one_turn_to_finish(toolbox, project_dir, monkeypatch):
     replies = [
-        {"content": "", "tool_calls": [tool_call("a", "list_documents", "{}")]},
-        {"content": "", "tool_calls": [tool_call("b", "list_documents", "{}")]},
+        {"content": "", "tool_calls": [tool_call("a", "get_xbrl_fact", XBRL_ARGS)]},
+        {"content": "", "tool_calls": [tool_call("b", "get_xbrl_fact", XBRL_ARGS)]},
         {"content": "", "tool_calls": [tool_call("c", "finish", '{"summary": "Nothing found, see claim 1."}')]},
     ]
     seen = []
@@ -130,16 +148,28 @@ def test_an_agent_out_of_budget_gets_one_turn_to_finish(toolbox, project_dir, mo
     result = investigator("hero", ["Look around."], run_id=1, budget=2)
 
     assert result["finished"] and result["summary"] == "Nothing found, see claim 1."
-    assert seen[2][-1]["content"] == "Your tool budget is used up. Call finish now with your summary."
+    assert seen[2][-1]["content"] == "Stop working now and call finish with your summary."
 
 
-def test_investigator_stops_when_the_llm_stops_asking_for_tools(toolbox, project_dir, monkeypatch):
-    replies = [{"content": "I think I am done.", "tool_calls": None}]
+def test_a_reply_without_tools_gets_one_turn_to_finish(toolbox, project_dir, monkeypatch):
+    replies = [{"content": "I think I am done.", "tool_calls": None},
+               {"content": "", "tool_calls": [tool_call("a", "finish", '{"summary": "Done, see claim 1."}')]}]
     monkeypatch.setattr(llm, "call_llm", scripted_llm(replies, []))
 
     result = investigator("hero", ["Look around."], run_id=1, budget=3)
 
-    assert result["calls_used"] == 0 and not result["finished"]
+    assert result["finished"] and result["calls_used"] == 0
+
+
+def test_investigator_stops_when_the_llm_keeps_replying_without_tools(toolbox, project_dir, monkeypatch):
+    replies = [{"content": "I think I am done.", "tool_calls": None},
+               {"content": "Still done.", "tool_calls": None},
+               {"content": "never asked", "tool_calls": None}]
+    monkeypatch.setattr(llm, "call_llm", scripted_llm(replies, []))
+
+    result = investigator("hero", ["Look around."], run_id=1, budget=3)
+
+    assert not result["finished"] and len(replies) == 1
 
 
 def test_bad_json_arguments_still_cost_a_call(toolbox, project_dir, monkeypatch):
