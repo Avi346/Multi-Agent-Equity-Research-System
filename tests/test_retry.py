@@ -242,6 +242,8 @@ def test_a_retry_error_marks_the_round_partial(toolbox, project_dir, monkeypatch
     def fake_call_llm(provider, model, messages, agent=None, **kwargs):
         if agent == "supervisor":
             return {"content": json.dumps(plan)}
+        if agent == "supervisor_review":
+            return {"content": json.dumps({"decision": "finish", "reason": "Done."})}
         if agent == "retry:hero":
             raise openai.APIConnectionError(request=httpx.Request("POST", "https://x"))
         if agent == "investigator:hero" and len(messages) == 2:
@@ -251,10 +253,11 @@ def test_a_retry_error_marks_the_round_partial(toolbox, project_dir, monkeypatch
         return finish_reply()
     monkeypatch.setattr(llm, "call_llm", fake_call_llm)
 
-    result = run_research("q", ["hero"], ["FY27Q2"], 10)
+    # round 1 gets three quarters of 13, which is the plan's 10
+    result = run_research("q", ["hero"], ["FY27Q2"], 13)
 
     assert result["results"][0]["retry"]["error"].startswith("APIConnectionError")
     with db.get_session() as session:
         run = session.get(Run, result["run_id"])
-        assert run.status == "round_1_partial" and run.report == "Stopped by an error: hero retry"
+        assert run.status == "partial" and run.report == "Stopped by an error: hero retry"
     assert statuses() == ["disagreed"]

@@ -8,7 +8,7 @@ from langgraph.graph import END, START, StateGraph
 from sqlmodel import select
 
 from equity_research import config, db, llm
-from equity_research.db import Claim, Document, XbrlFact
+from equity_research.db import Claim, Document, Run, XbrlFact
 from equity_research.tool_specs import specs_for
 from equity_research.tools import (
     CLAIM_KINDS,
@@ -41,6 +41,7 @@ SAVING_TOOLS = ["write_claim", "answer", "revise_claim", "recompute_claim", "kee
 RETRY_BASE_CALLS = 2
 RETRY_CALLS_PER_CLAIM = 3
 RETRY_SKILLS = ["reading_results_tables", "units_and_periods", "standalone_vs_consolidated"]
+MAX_FOLLOW_UP_ROUNDS = 2
 
 
 def xbrl_value(session, company: str, metric: str, period: str, basis: str) -> float | None:
@@ -322,6 +323,13 @@ def build_investigator():
     return graph.compile(checkpointer=False)
 
 
+def trace_name(name: str, round_number: int) -> str:
+    # round 1 keeps the plain name, later rounds get their own files instead of overwriting it
+    if round_number > 1:
+        return f"{name}_round{round_number}"
+    return name
+
+
 def save_trace(run_id: int, name: str, trace: list[dict]) -> Path:
     path = config.ROOT_DIR / "traces" / f"run_{run_id}_{name}.json"
     path.parent.mkdir(exist_ok=True)
@@ -340,10 +348,10 @@ def run_agent(toolbox: dict, system_prompt: str, budget: int) -> list[dict]:
 
 
 def investigator(company: str, tasks: list[str], run_id: int, budget: int = 20,
-                 question_type: str | None = None) -> dict:
-    toolbox = make_tools(company, run_id, budget)
+                 question_type: str | None = None, round_number: int = 1) -> dict:
+    toolbox = make_tools(company, run_id, budget, round_number=round_number)
     trace = run_agent(toolbox, investigator_prompt(company, tasks, question_type), budget)
-    trace_path = save_trace(run_id, company, trace)
+    trace_path = save_trace(run_id, trace_name(company, round_number), trace)
     return {"summary": toolbox["summary"], "calls_used": budget - toolbox["calls_left"],
             "finished": toolbox["finished"], "error": toolbox["error"], "trace_path": trace_path}
 
@@ -390,12 +398,12 @@ def retry_prompt(company: str, claim_ids: list[int]) -> str:
     return prompt + "\n\n# Guides\n\n" + skill_texts(RETRY_SKILLS)
 
 
-def retry_investigator(company: str, run_id: int, claim_ids: list[int]) -> dict:
+def retry_investigator(company: str, run_id: int, claim_ids: list[int], round_number: int = 1) -> dict:
     budget = RETRY_BASE_CALLS + RETRY_CALLS_PER_CLAIM * len(claim_ids)
-    toolbox = make_tools(company, run_id, budget, role="retry")
+    toolbox = make_tools(company, run_id, budget, role="retry", round_number=round_number)
     toolbox["retry_ids"] = list(claim_ids)
     trace = run_agent(toolbox, retry_prompt(company, claim_ids), budget)
-    trace_path = save_trace(run_id, f"{company}_retry", trace)
+    trace_path = save_trace(run_id, trace_name(f"{company}_retry", round_number), trace)
     return {"claims": list(claim_ids), "budget": budget, "calls_used": budget - toolbox["calls_left"],
             "finished": toolbox["finished"], "error": toolbox["error"], "revised": toolbox["revised"],
             "kept": toolbox["kept"], "trace_path": str(trace_path)}
@@ -571,6 +579,159 @@ def supervisor_plan(question: str, companies: list[str], periods: list[str], tot
         messages = messages + [{"role": "assistant", "content": content},
                                {"role": "user", "content": feedback}]
     raise ValueError("supervisor plan rejected: " + "; ".join(errors))
+
+
+def round_one_budget(total_budget: int) -> int:
+    # a quarter of the total is kept for follow-up rounds; calls that round 1 does not use are added to it
+    return total_budget - total_budget // 4
+
+
+def claim_line(claim: Claim) -> str:
+    basis = claim.basis
+    if not basis:
+        basis = "basis not given"
+    return f"- claim {claim.id} (round {claim.round}, {claim.status}): {claim.statement} [{claim.period}, {basis}]"
+
+
+def company_summary(session, run_id: int, company: str, results: list[dict], leads: list[dict]) -> str:
+    lines = [f"### {company}"]
+    for result in results:
+        if result["company"] != company:
+            continue
+        line = f"Round {result['round']}: {result['calls_used']} of {result['budget']} calls used."
+        if result["summary"]:
+            line += f" Investigator's summary: {result['summary']}"
+        lines.append(line)
+        for problem in result["errors"]:
+            lines.append(f"Stopped by an error in round {result['round']} ({problem['stage']}): "
+                         f"{problem['error'].splitlines()[0]}")
+    claims = session.exec(select(Claim).where(Claim.run_id == run_id, Claim.company == company)
+                          .order_by(Claim.id)).all()
+    claim_lines = []
+    for claim in claims:
+        # a superseded claim was replaced by a later one, which is listed instead
+        if claim.status != "superseded":
+            claim_lines.append(claim_line(claim))
+    if not claim_lines:
+        claim_lines.append("- no claims")
+    lines.append("Claims:")
+    lines += claim_lines
+    lead_lines = []
+    for number, lead in enumerate(leads, start=1):
+        if lead["company"] == company and lead["status"] == "open":
+            lead_lines.append(f"- lead {number}: {lead['description']} Look in: {lead['where_to_look']}")
+    if lead_lines:
+        lines.append("Open leads:")
+        lines += lead_lines
+    return "\n".join(lines)
+
+
+def review_summary(run_id: int, companies: list[str], results: list[dict]) -> str:
+    with db.get_session() as session:
+        leads = session.get(Run, run_id).leads
+        parts = []
+        for company in companies:
+            parts.append(company_summary(session, run_id, company, results, leads))
+    return "\n\n".join(parts)
+
+
+def review_prompt(question: str, available: dict, periods: list[str], summary: str, budget_left: int,
+                  rounds_left: int, question_type: str | None) -> str:
+    prompt = (config.ROOT_DIR / "prompts" / "review.md").read_text(encoding="utf-8")
+    values = {
+        "{question}": question,
+        "{periods}": ", ".join(periods),
+        "{documents}": documents_text(available),
+        "{summary}": summary,
+        "{budget_left}": str(budget_left),
+        "{rounds_left}": str(rounds_left),
+        "{min_budget}": str(MIN_COMPANY_BUDGET),
+        "{max_tasks}": str(MAX_TASKS_PER_COMPANY),
+        "{calls_per_task}": str(CALLS_PER_TASK),
+    }
+    for placeholder, value in values.items():
+        prompt = prompt.replace(placeholder, value)
+    return prompt + "\n\n# Guides the investigators will follow\n\n" + load_skills(question_type)
+
+
+def lead_errors(company: str, number: int, task, leads: list[dict]) -> list[str]:
+    if not isinstance(task, dict) or "lead" not in task:
+        return []
+    lead = task["lead"]
+    where = f"{company} task {number}"
+    if not is_whole_number(lead) or lead < 1 or lead > len(leads):
+        return [f"{where} names lead {lead}, which does not exist."]
+    if leads[lead - 1]["company"] != company:
+        return [f"{where} names lead {lead}, which belongs to {leads[lead - 1]['company']}."]
+    if leads[lead - 1]["status"] != "open":
+        return [f"{where} names lead {lead}, which was already followed."]
+    return []
+
+
+def follow_up_errors(entries, available: dict, budget_left: int, leads: list[dict]) -> list[str]:
+    # the same checks as a round-1 plan, except that only some companies need more work
+    # and the budgets must fit in what is left instead of adding up to a fixed total
+    if not isinstance(entries, dict) or not entries:
+        return ['A follow-up needs a "companies" object with at least one company.']
+    errors = []
+    budget_sum = 0
+    for company, entry in entries.items():
+        if company not in available:
+            errors.append(f"'{company}' is not one of the companies in this run.")
+            continue
+        if not isinstance(entry, dict):
+            errors.append(f"{company} needs a budget and tasks.")
+            continue
+        errors += company_errors(company, entry, list(available[company]))
+        if is_whole_number(entry.get("budget")):
+            budget_sum += entry["budget"]
+        if isinstance(entry.get("tasks"), list):
+            for number, task in enumerate(entry["tasks"], start=1):
+                errors += lead_errors(company, number, task, leads)
+    if budget_sum > budget_left:
+        errors.append(f"The budgets add up to {budget_sum}, but only {budget_left} calls are left.")
+    return errors
+
+
+def validate_review(review: dict | None, available: dict, budget_left: int, leads: list[dict]) -> list[str]:
+    if review is None or review.get("decision") not in ["finish", "follow_up"]:
+        return ['The reply must be JSON with "decision" set to "finish" or "follow_up".']
+    errors = []
+    if not isinstance(review.get("reason"), str) or not review["reason"].strip():
+        errors.append("Give a reason for the decision.")
+    if review["decision"] == "follow_up":
+        errors += follow_up_errors(review.get("companies"), available, budget_left, leads)
+    return errors
+
+
+def supervisor_review(question: str, companies: list[str], periods: list[str], run_id: int, summary: str,
+                      budget_left: int, rounds_left: int, question_type: str | None = None) -> dict:
+    available = documents_by_company(companies)
+    with db.get_session() as session:
+        leads = session.get(Run, run_id).leads
+    provider, model = config.MAIN_MODEL
+    messages = [{"role": "system", "content": review_prompt(question, available, periods, summary, budget_left,
+                                                            rounds_left, question_type)},
+                {"role": "user", "content": "Review the results and decide."}]
+    errors = []
+    for attempt in range(PLAN_ATTEMPTS):
+        try:
+            reply = llm.call_llm(provider, model, messages, run_id=str(run_id), agent="supervisor_review")
+        except openai.APIError as error:
+            # the rounds so far are saved and checked; a review that cannot be had ends the run instead of failing it
+            return {"decision": "finish", "reason": f"review failed: {type(error).__name__}: {error}"}
+        review = parse_plan(reply["content"])
+        errors = validate_review(review, available, budget_left, leads)
+        if not errors:
+            return review
+        feedback = ("The decision was rejected:\n- " + "\n- ".join(errors)
+                    + "\nReply with the whole corrected decision as JSON only.")
+        content = reply["content"]
+        if content is None:
+            content = ""
+        messages = messages + [{"role": "assistant", "content": content},
+                               {"role": "user", "content": feedback}]
+    return {"decision": "finish", "reason": "review rejected: " + "; ".join(errors)}
 
 
 def task_texts(entry: dict) -> list[str]:

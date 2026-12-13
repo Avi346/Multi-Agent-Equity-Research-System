@@ -34,7 +34,8 @@ def main(total_budget: int, resume_id: int | None) -> None:
     for company, entry in result["plan"]["companies"].items():
         print(f"plan {company}: budget {entry['budget']}, {len(entry['tasks'])} tasks")
     for item in result["results"]:
-        print(f"{item['company']}: finished={item['finished']} calls={item['calls_used']}/{item['budget']}")
+        print(f"{item['company']} round {item['round']}: finished={item['finished']} "
+              f"calls={item['calls_used']}/{item['budget']}")
         for problem in item["errors"]:
             print(f"  error in {problem['stage']}: {problem['error'].splitlines()[0]}")
         checked = item["verification"]
@@ -47,12 +48,20 @@ def main(total_budget: int, resume_id: int | None) -> None:
     with db.get_session() as session:
         run = session.get(Run, result["run_id"])
         print("status:", run.status, "incomplete:", run.incomplete)
+        for entry in run.rounds:
+            print(f"round {entry['round']}: calls {entry['calls_used']}, then {entry['decision']} "
+                  f"({entry['budget_left']} calls left): {entry['reason']}")
+            if "follow_up" in entry:
+                print(f"  follow-up: {entry['follow_up']}")
+        for number, lead in enumerate(run.leads, start=1):
+            print(f"lead {number} {lead['company']} round {lead['round']} [{lead['status']}]: {lead['description']}")
         claims = session.exec(select(Claim).where(Claim.run_id == result["run_id"])).all()
         for claim in claims:
             unit = ""
             if claim.unit:
                 unit = claim.unit
-            print(f"- claim {claim.id} {claim.company} [{claim.kind}, {claim.status}] {claim.metric_label} "
+            print(f"- claim {claim.id} {claim.company} round {claim.round} [{claim.kind}, {claim.status}] "
+                  f"{claim.metric_label} "
                   f"{claim.period} {claim.basis}: {claim.value} {unit} (doc {claim.document_id} page {claim.page})")
             if claim.verifier_note:
                 print(f"    {claim.verifier_note}")

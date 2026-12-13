@@ -86,7 +86,8 @@ class Run(SQLModel, table=True):
     companies: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     periods: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     plan: dict = Field(default_factory=dict, sa_column=Column(JSON))
-    rounds: int = 0
+    # one entry per round: calls used, then the supervisor's decision, reason and follow-up tasks
+    rounds: list[dict] = Field(default_factory=list, sa_column=Column(JSON))
     leads: list[dict] = Field(default_factory=list, sa_column=Column(JSON))
     # companies whose investigator, verifier or retry stopped with an error: company, stage, error
     incomplete: list[dict] = Field(default_factory=list, sa_column=Column(JSON))

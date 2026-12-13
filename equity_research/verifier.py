@@ -301,11 +301,13 @@ def verify_company(company: str, run_id: int, budget: int | None = None, trace_n
     return result
 
 
-def claims_to_retry(company: str, run_id: int) -> list[int]:
-    # each claim gets one retry: claims written in a retry, or already retried, have retries set
+def claims_to_retry(company: str, run_id: int, round_number: int = 1) -> list[int]:
+    # each claim gets one retry: claims written in a retry, or already retried, have retries set.
+    # only this round's claims, so a round run again on resume never changes an earlier round's claims
     with db.get_session() as session:
         claims = session.exec(select(Claim).where(Claim.run_id == run_id, Claim.company == company,
-                                                  Claim.status == "disagreed", Claim.retries == 0)
+                                                  Claim.round == round_number, Claim.status == "disagreed",
+                                                  Claim.retries == 0)
                               .order_by(Claim.id)).all()
     claim_ids = []
     for claim in claims:

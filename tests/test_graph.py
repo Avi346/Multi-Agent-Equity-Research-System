@@ -11,6 +11,9 @@ from equity_research.agents import supervisor_plan, validate_plan
 from equity_research.db import Claim, Document, Run
 from equity_research.graph import run_research
 
+# round 1 gets three quarters of the total, so a total of 26 lets a 20-call plan through
+TOTAL = 26
+FINISH_REVIEW = {"content": json.dumps({"decision": "finish", "reason": "Everything needed is verified."})}
 AVAILABLE = {"hero": {"results": ["FY27Q2"], "transcript": ["FY27Q1"]}, "tvsmotor": {"results": ["FY27Q2"]}}
 
 
@@ -131,6 +134,7 @@ def test_an_unknown_company_stops_the_run_before_any_llm_call(toolbox, project_d
 def test_investigators_run_in_parallel_and_keep_to_their_company(toolbox, project_dir, monkeypatch):
     replies = {
         "supervisor": [{"content": json.dumps(good_plan())}],
+        "supervisor_review": [FINISH_REVIEW],
         "investigator:hero": [
             {"content": "", "tool_calls": [tool_call("h1", "read_page", {"document_id": 2, "page": 1})]},
             {"content": "", "tool_calls": [tool_call("h2", "write_claim", {
@@ -159,7 +163,7 @@ def test_investigators_run_in_parallel_and_keep_to_their_company(toolbox, projec
         return replies[agent].pop(0)
     monkeypatch.setattr(llm, "call_llm", fake_call_llm)
 
-    result = run_research("How did revenue change?", ["hero", "tvsmotor"], ["FY27Q2"], 20, verify=False)
+    result = run_research("How did revenue change?", ["hero", "tvsmotor"], ["FY27Q2"], TOTAL, verify=False)
 
     hero, tvs = result["results"]
     assert (hero["company"], hero["budget"], hero["finished"]) == ("hero", 12, True)
@@ -172,7 +176,7 @@ def test_investigators_run_in_parallel_and_keep_to_their_company(toolbox, projec
     with db.get_session() as session:
         claims = session.exec(select(Claim).where(Claim.run_id == result["run_id"])).all()
         run = session.get(Run, result["run_id"])
-        assert run.plan == good_plan() and run.status == "round_1_done"
+        assert run.plan == good_plan() and run.status == "done"
         assert len(claims) == 1 and claims[0].company == "tvsmotor"
         for claim in claims:
             assert session.get(Document, claim.document_id).company == claim.company
@@ -212,17 +216,19 @@ def test_an_investigator_error_marks_the_round_partial(toolbox, project_dir, mon
     def fake_call_llm(provider, model, messages, agent=None, **kwargs):
         if agent == "supervisor":
             return {"content": json.dumps(good_plan())}
+        if agent == "supervisor_review":
+            return FINISH_REVIEW
         if agent == "investigator:hero":
             raise openai.APIConnectionError(request=httpx.Request("POST", "https://x"))
         return {"content": "", "tool_calls": [tool_call("t", "finish", {"summary": "Nothing found."})]}
     monkeypatch.setattr(llm, "call_llm", fake_call_llm)
 
-    result = run_research("q", ["hero", "tvsmotor"], ["FY27Q2"], 20)
+    result = run_research("q", ["hero", "tvsmotor"], ["FY27Q2"], TOTAL)
 
     assert result["results"][0]["error"] and not result["results"][1]["error"]
     with db.get_session() as session:
         run = session.get(Run, result["run_id"])
-        assert run.status == "round_1_partial" and run.report == "Stopped by an error: hero"
+        assert run.status == "partial" and run.report == "Stopped by an error: hero"
 
 
 def test_each_company_is_verified_after_its_investigator(toolbox, project_dir, monkeypatch):
@@ -233,6 +239,7 @@ def test_each_company_is_verified_after_its_investigator(toolbox, project_dir, m
                   "quote": "Revenue from operations 9,999.00"}
     replies = {
         "supervisor": [{"content": json.dumps(good_plan())}],
+        "supervisor_review": [FINISH_REVIEW],
         "investigator:hero": [{"content": "", "tool_calls": [tool_call("h", "finish", {"summary": "Nothing."})]}],
         "investigator:tvsmotor": [
             {"content": "", "tool_calls": [tool_call("t1", "write_claim", tvs_claim)]},
@@ -250,7 +257,7 @@ def test_each_company_is_verified_after_its_investigator(toolbox, project_dir, m
         return replies[agent].pop(0)
     monkeypatch.setattr(llm, "call_llm", fake_call_llm)
 
-    result = run_research("How did revenue change?", ["hero", "tvsmotor"], ["FY27Q2"], 20)
+    result = run_research("How did revenue change?", ["hero", "tvsmotor"], ["FY27Q2"], TOTAL)
 
     hero, tvs = result["results"]
     assert hero["verification"]["questions"] == 0 and "verifier:hero" not in order
@@ -259,7 +266,7 @@ def test_each_company_is_verified_after_its_investigator(toolbox, project_dir, m
     with db.get_session() as session:
         claim = session.exec(select(Claim).where(Claim.run_id == result["run_id"])).one()
         run = session.get(Run, result["run_id"])
-        assert claim.status == "verified" and run.status == "round_1_done" and run.config["verify"] is True
+        assert claim.status == "verified" and run.status == "done" and run.config["verify"] is True
 
 
 def test_a_verifier_error_marks_the_round_partial(toolbox, project_dir, monkeypatch):
@@ -270,6 +277,8 @@ def test_a_verifier_error_marks_the_round_partial(toolbox, project_dir, monkeypa
     def fake_call_llm(provider, model, messages, agent=None, **kwargs):
         if agent == "supervisor":
             return {"content": json.dumps(good_plan())}
+        if agent == "supervisor_review":
+            return FINISH_REVIEW
         if agent == "verifier:tvsmotor":
             raise openai.APIConnectionError(request=httpx.Request("POST", "https://x"))
         if agent == "investigator:tvsmotor" and len(messages) == 2:
@@ -277,11 +286,11 @@ def test_a_verifier_error_marks_the_round_partial(toolbox, project_dir, monkeypa
         return {"content": "", "tool_calls": [tool_call("f", "finish", {"summary": "Done."})]}
     monkeypatch.setattr(llm, "call_llm", fake_call_llm)
 
-    result = run_research("q", ["hero", "tvsmotor"], ["FY27Q2"], 20)
+    result = run_research("q", ["hero", "tvsmotor"], ["FY27Q2"], TOTAL)
 
     assert result["results"][1]["verification"]["error"].startswith("APIConnectionError")
     with db.get_session() as session:
         run = session.get(Run, result["run_id"])
         saved = session.exec(select(Claim).where(Claim.run_id == result["run_id"])).one()
-        assert run.status == "round_1_partial" and run.report == "Stopped by an error: tvsmotor verifier"
+        assert run.status == "partial" and run.report == "Stopped by an error: tvsmotor verifier"
         assert saved.status == "pending"

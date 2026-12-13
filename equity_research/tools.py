@@ -36,11 +36,11 @@ SAVING = {"investigator": ("claims", "write_claim"), "verifier": ("answers", "an
           "retry": ("decisions", "revise_claim, recompute_claim or keep_claim")}
 
 
-def make_tools(company: str, run_id: int, budget: int, role: str = "investigator") -> dict:
+def make_tools(company: str, run_id: int, budget: int, role: str = "investigator", round_number: int = 1) -> dict:
     # the last third of the budget is kept for saving claims (or answers)
-    return {"company": company, "run_id": run_id, "role": role, "allowed": TOOLS_BY_ROLE[role],
-            "calls_left": budget, "writing_reserve": math.ceil(budget / 3), "free_turns": 0,
-            "finished": False, "closing": False, "summary": "", "seen": {}, "index": None, "index_pages": [],
+    return {"company": company, "run_id": run_id, "role": role, "round": round_number,
+            "allowed": TOOLS_BY_ROLE[role], "calls_left": budget, "writing_reserve": math.ceil(budget / 3),
+            "free_turns": 0, "finished": False, "closing": False, "summary": "", "seen": {}, "index": None, "index_pages": [],
             "calculations": [], "error": "", "pages_read": [], "questions": {}, "answers": {},
             "retry_ids": [], "revised": {}, "kept": []}
 
@@ -417,8 +417,8 @@ def checked_claim(toolbox: dict, kind: str, statement: str, metric_label: str, p
                       "Only state figures the quote shows.")
     stored = stored_figures(fields, precision)
     where = (fields["document_id"], fields["page"])
-    claim = Claim(run_id=toolbox["run_id"], company=toolbox["company"], kind=kind, statement=statement,
-                  metric_label=metric_label, value=stored["value"], value_low=stored["value_low"],
+    claim = Claim(run_id=toolbox["run_id"], company=toolbox["company"], round=toolbox["round"], kind=kind,
+                  statement=statement, metric_label=metric_label, value=stored["value"], value_low=stored["value_low"],
                   value_high=stored["value_high"], label=fields["label"], unit=stored["unit"],
                   precision=stored["precision"], period=normal_period, basis=normalise.to_basis(basis),
                   document_id=fields["document_id"], page=fields["page"], quote=fields["quote"],
@@ -541,8 +541,8 @@ def run_python(toolbox: dict, code: str, inputs: dict, statement: str, metric_la
     normal_period = normalise.to_period(period, company_fy_end(toolbox["company"]))
     if normal_period is None:
         normal_period = period
-    claim = Claim(run_id=toolbox["run_id"], company=toolbox["company"], kind="numeric", statement=statement,
-                  metric_label=metric_label, value=result, unit=stored_unit, period=normal_period,
+    claim = Claim(run_id=toolbox["run_id"], company=toolbox["company"], round=toolbox["round"], kind="numeric",
+                  statement=statement, metric_label=metric_label, value=result, unit=stored_unit, period=normal_period,
                   basis=normalise.to_basis(basis), source="computed", code=f"# inputs: {json.dumps(inputs)}\n{code}")
     return f"result = {result}. Saved as computed claim {save_claim(claim)}.\n{output}"
 
@@ -552,7 +552,8 @@ def add_lead(toolbox: dict, description: str, where_to_look: str) -> str:
         run = session.get(Run, toolbox["run_id"])
         if run is None:
             return f"Run {toolbox['run_id']} not found."
-        lead = {"company": toolbox["company"], "description": description, "where_to_look": where_to_look}
+        lead = {"company": toolbox["company"], "description": description, "where_to_look": where_to_look,
+                "round": toolbox["round"], "status": "open"}
         run.leads = run.leads + [lead]
         session.add(run)
         session.commit()
@@ -630,9 +631,9 @@ def recompute_claim(toolbox: dict, claim_id: int, code: str, inputs: dict, state
     result, output = computed_result(toolbox, code, inputs)
     if result is None:
         return output
-    claim = Claim(run_id=toolbox["run_id"], company=toolbox["company"], kind="numeric", statement=statement,
-                  metric_label=old.metric_label, value=result, unit=old.unit, period=old.period, basis=old.basis,
-                  source="computed", code=f"# inputs: {json.dumps(inputs)}\n{code}", replaces=old.id, retries=1)
+    claim = Claim(run_id=toolbox["run_id"], company=toolbox["company"], round=toolbox["round"], kind="numeric",
+                  statement=statement, metric_label=old.metric_label, value=result, unit=old.unit,
+                  period=old.period, basis=old.basis, source="computed", code=f"# inputs: {json.dumps(inputs)}\n{code}", replaces=old.id, retries=1)
     new_id = save_claim(claim)
     close_retried(old.id, "superseded", f"replaced by claim {new_id}")
     toolbox["revised"][old.id] = new_id

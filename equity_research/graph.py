@@ -22,6 +22,9 @@ class ResearchState(TypedDict):
     total_budget: int
     verify: bool
     plan: dict
+    round: int
+    # the companies to investigate in this round, with their budget and tasks; empty when the run ends
+    jobs: dict
     # each company job adds its result here; operator.add joins the lists instead of overwriting
     results: Annotated[list[dict], operator.add]
 
@@ -29,6 +32,7 @@ class ResearchState(TypedDict):
 class CompanyJob(TypedDict):
     run_id: int
     company: str
+    round: int
     tasks: list[str]
     budget: int
     question_type: str | None
@@ -36,35 +40,41 @@ class CompanyJob(TypedDict):
 
 
 def plan_step(state: ResearchState) -> dict:
-    plan = agents.supervisor_plan(state["question"], state["companies"], state["periods"],
-                                  state["total_budget"], state["run_id"], state["question_type"])
+    budget = agents.round_one_budget(state["total_budget"])
+    plan = agents.supervisor_plan(state["question"], state["companies"], state["periods"], budget,
+                                  state["run_id"], state["question_type"])
     with db.get_session() as session:
         run = session.get(Run, state["run_id"])
         run.plan = plan
         session.add(run)
         session.commit()
-    return {"plan": plan}
+    return {"plan": plan, "round": 1, "jobs": plan["companies"]}
 
 
-def send_companies(state: ResearchState) -> list[Send]:
+def send_companies(state: ResearchState) -> list[Send] | str:
+    if not state["jobs"]:
+        return END
     jobs = []
-    for company, entry in state["plan"]["companies"].items():
-        job = {"run_id": state["run_id"], "company": company, "tasks": agents.task_texts(entry),
-               "budget": entry["budget"], "question_type": state["question_type"], "verify": state["verify"]}
+    for company, entry in state["jobs"].items():
+        job = {"run_id": state["run_id"], "company": company, "round": state["round"],
+               "tasks": agents.task_texts(entry), "budget": entry["budget"],
+               "question_type": state["question_type"], "verify": state["verify"]}
         jobs.append(Send("company", job))
     return jobs
 
 
-def clear_company(run_id: int, company: str) -> None:
-    # a job stopped half way is run again from the start on resume, so its earlier claims and leads go first
+def clear_company(run_id: int, company: str, round_number: int) -> None:
+    # a job stopped half way is run again from the start on resume, so the claims and leads it already
+    # wrote in this round go first; earlier rounds are kept
     with db.get_session() as session:
-        claims = session.exec(select(Claim).where(Claim.run_id == run_id, Claim.company == company)).all()
+        claims = session.exec(select(Claim).where(Claim.run_id == run_id, Claim.company == company,
+                                                  Claim.round == round_number)).all()
         for claim in claims:
             session.delete(claim)
         run = session.get(Run, run_id)
         leads = []
         for lead in run.leads:
-            if lead["company"] != company:
+            if lead["company"] != company or lead["round"] != round_number:
                 leads.append(lead)
         run.leads = leads
         session.add(run)
@@ -88,13 +98,17 @@ def add_error(result: dict, stage: str, error: str) -> None:
 def company_step(job: CompanyJob) -> dict:
     company = job["company"]
     run_id = job["run_id"]
-    clear_company(run_id, company)
-    result = {"company": company, "budget": job["budget"], "summary": "", "calls_used": 0, "finished": False,
-              "error": "", "trace_path": None, "verification": None, "retry": None, "errors": []}
+    round_number = job["round"]
+    clear_company(run_id, company, round_number)
+    result = {"company": company, "round": round_number, "budget": job["budget"], "summary": "",
+              "calls_used": 0, "finished": False, "error": "", "trace_path": None, "verification": None,
+              "retry": None, "errors": []}
     investigated, crash = guarded(agents.investigator, company, job["tasks"], run_id, job["budget"],
-                                  job["question_type"])
+                                  job["question_type"], round_number)
     if crash:
         result["error"] = crash
+        # how many calls it made before the error is lost, so the whole budget counts as spent
+        result["calls_used"] = job["budget"]
     else:
         result.update(investigated)
         result["trace_path"] = str(investigated["trace_path"])
@@ -104,12 +118,13 @@ def company_step(job: CompanyJob) -> dict:
 
     # verifying inside the same job lets each company start as soon as its own investigator is done;
     # claims saved before an investigator error are still checked
-    result["verification"], crash = guarded(verifier.verify_company, company, run_id)
+    result["verification"], crash = guarded(verifier.verify_company, company, run_id, None,
+                                            agents.trace_name("verifier", round_number))
     if crash:
         add_error(result, "verifier", crash)
     else:
         add_error(result, "verifier", result["verification"]["error"])
-    result["retry"], crash = guarded(recheck_disagreed, company, run_id)
+    result["retry"], crash = guarded(recheck_disagreed, company, run_id, round_number)
     if crash:
         add_error(result, "retry", crash)
     elif result["retry"] is not None:
@@ -118,42 +133,158 @@ def company_step(job: CompanyJob) -> dict:
     return {"results": [result]}
 
 
-def recheck_disagreed(company: str, run_id: int) -> dict | None:
+def recheck_disagreed(company: str, run_id: int, round_number: int = 1) -> dict | None:
     # each disagreed claim goes back to the investigator once; whatever it changes is verified again
-    claim_ids = verifier.claims_to_retry(company, run_id)
+    claim_ids = verifier.claims_to_retry(company, run_id, round_number)
     if not claim_ids:
         return None
-    retry = agents.retry_investigator(company, run_id, claim_ids)
+    retry = agents.retry_investigator(company, run_id, claim_ids, round_number)
     verifier.settle_retry(retry)
-    retry["verification"] = verifier.verify_company(company, run_id, trace_name="reverifier")
+    retry["verification"] = verifier.verify_company(company, run_id, None,
+                                                    agents.trace_name("reverifier", round_number))
     verifier.mark_disputed(company, run_id)
     retry["outcomes"] = verifier.retry_outcomes(retry)
     return retry
 
 
 def join_step(state: ResearchState) -> dict:
-    failed = []
+    round_number = state["round"]
+    calls_used = {}
     incomplete = []
     for result in state["results"]:
+        if result["round"] != round_number:
+            continue
+        calls_used[result["company"]] = result["calls_used"]
         for problem in result["errors"]:
-            name = result["company"]
-            if problem["stage"] != "investigator":
-                name = f"{name} {problem['stage']}"
-            failed.append(name)
             # the first line is enough for the report; the traceback stays in the run's result
-            incomplete.append({"company": result["company"], "stage": problem["stage"],
+            incomplete.append({"company": result["company"], "round": round_number, "stage": problem["stage"],
                                "error": problem["error"].splitlines()[0]})
     with db.get_session() as session:
         run = session.get(Run, state["run_id"])
-        run.rounds = 1
-        run.status = "round_1_done"
-        run.incomplete = incomplete
-        if failed:
-            run.status = "round_1_partial"
-            run.report = "Stopped by an error: " + ", ".join(sorted(failed))
+        # entries for this round are replaced, so a join run again on resume does not add them twice
+        rounds = []
+        for entry in run.rounds:
+            if entry["round"] != round_number:
+                rounds.append(entry)
+        rounds.append({"round": round_number, "calls_used": calls_used})
+        run.rounds = rounds
+        kept = []
+        for entry in run.incomplete:
+            if entry["round"] != round_number:
+                kept.append(entry)
+        run.incomplete = kept + incomplete
         session.add(run)
         session.commit()
     return {}
+
+
+def calls_left(state: ResearchState) -> int:
+    used = 0
+    for result in state["results"]:
+        used += result["calls_used"]
+    return state["total_budget"] - used
+
+
+def decide(state: ResearchState, budget_left: int) -> dict:
+    # the limits are checked by code before the supervisor is asked anything
+    rounds_left = agents.MAX_FOLLOW_UP_ROUNDS - (state["round"] - 1)
+    if rounds_left <= 0:
+        return {"decision": "finish", "reason": "no follow-up rounds left"}
+    if budget_left < agents.MIN_COMPANY_BUDGET:
+        return {"decision": "finish", "reason": f"only {budget_left} tool calls left"}
+    summary = agents.review_summary(state["run_id"], state["companies"], state["results"])
+    return agents.supervisor_review(state["question"], state["companies"], state["periods"], state["run_id"],
+                                    summary, budget_left, rounds_left, state["question_type"])
+
+
+def followed_leads(review: dict) -> list[int]:
+    numbers = []
+    if review["decision"] != "follow_up":
+        return numbers
+    for entry in review["companies"].values():
+        for task in entry["tasks"]:
+            if "lead" in task:
+                numbers.append(task["lead"])
+    return numbers
+
+
+def record_review(run_id: int, round_number: int, review: dict, budget_left: int) -> None:
+    lead_numbers = followed_leads(review)
+    with db.get_session() as session:
+        run = session.get(Run, run_id)
+        rounds = []
+        for entry in run.rounds:
+            updated = dict(entry)
+            if entry["round"] == round_number:
+                updated.update({"decision": review["decision"], "reason": review["reason"],
+                                "budget_left": budget_left, "leads_followed": lead_numbers})
+                if review["decision"] == "follow_up":
+                    updated["follow_up"] = review["companies"]
+            rounds.append(updated)
+        run.rounds = rounds
+        # new lists, because changing a JSON value in place is not seen as a change and would not be saved
+        leads = []
+        for number, lead in enumerate(run.leads, start=1):
+            updated = dict(lead)
+            if number in lead_numbers:
+                updated["status"] = "followed"
+                updated["followed_in_round"] = round_number + 1
+            leads.append(updated)
+        run.leads = leads
+        session.add(run)
+        session.commit()
+
+
+def recovered(entry: dict, rounds: list[dict], incomplete: list[dict]) -> bool:
+    # an error is covered when the same company ran again in a later round without an error
+    for later in rounds:
+        if later["round"] <= entry["round"] or entry["company"] not in later["calls_used"]:
+            continue
+        failed_again = False
+        for other in incomplete:
+            if other["company"] == entry["company"] and other["round"] == later["round"]:
+                failed_again = True
+        if not failed_again:
+            return True
+    return False
+
+
+def unresolved_errors(run: Run) -> list[dict]:
+    # Run.incomplete keeps every error as a log; the status and report only count what was never made up
+    unresolved = []
+    for entry in run.incomplete:
+        if not recovered(entry, run.rounds, run.incomplete):
+            unresolved.append(entry)
+    return unresolved
+
+
+def finish_run(run_id: int) -> None:
+    with db.get_session() as session:
+        run = session.get(Run, run_id)
+        run.status = "done"
+        failed = []
+        for entry in unresolved_errors(run):
+            name = entry["company"]
+            if entry["stage"] != "investigator":
+                name = f"{name} {entry['stage']}"
+            if entry["round"] > 1:
+                name = f"{name} in round {entry['round']}"
+            failed.append(name)
+        if failed:
+            run.status = "partial"
+            run.report = "Stopped by an error: " + ", ".join(sorted(failed))
+        session.add(run)
+        session.commit()
+
+
+def review_step(state: ResearchState) -> dict:
+    budget_left = calls_left(state)
+    review = decide(state, budget_left)
+    record_review(state["run_id"], state["round"], review, budget_left)
+    if review["decision"] == "finish":
+        finish_run(state["run_id"])
+        return {"jobs": {}}
+    return {"jobs": review["companies"], "round": state["round"] + 1}
 
 
 def build_graph(checkpointer: SqliteSaver | None = None):
@@ -161,10 +292,13 @@ def build_graph(checkpointer: SqliteSaver | None = None):
     graph.add_node("plan", plan_step)
     graph.add_node("company", company_step)
     graph.add_node("join", join_step)
+    graph.add_node("review", review_step)
     graph.add_edge(START, "plan")
-    graph.add_conditional_edges("plan", send_companies, ["company"])
+    graph.add_conditional_edges("plan", send_companies, ["company", END])
     graph.add_edge("company", "join")
-    graph.add_edge("join", END)
+    graph.add_edge("join", "review")
+    # the loop: the review either sends some companies out again or ends the run
+    graph.add_conditional_edges("review", send_companies, ["company", END])
     return graph.compile(checkpointer=checkpointer)
 
 
@@ -221,7 +355,7 @@ def run_research(question: str, companies: list[str], periods: list[str], total_
         run_id = run.id
     start = {"run_id": run_id, "question": question, "companies": companies, "periods": periods,
              "question_type": question_type, "total_budget": total_budget, "verify": verify, "plan": {},
-             "results": []}
+             "round": 1, "jobs": {}, "results": []}
     return run_graph(run_id, start)
 
 
