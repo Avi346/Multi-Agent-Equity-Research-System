@@ -22,7 +22,7 @@ from equity_research.tools import (
 OTHER_BASIS = {"consolidated": "standalone", "standalone": "consolidated"}
 SKILLS_BY_TYPE = {
     "A": ["reading_results_tables", "units_and_periods", "standalone_vs_consolidated", "finding_one_offs"],
-    "B": ["reading_results_tables", "units_and_periods", "standalone_vs_consolidated"],
+    "B": ["reading_results_tables", "units_and_periods", "standalone_vs_consolidated", "finding_operating_metrics"],
     None: ["units_and_periods", "standalone_vs_consolidated"],
 }
 COMPACT_AT_CHARS = 30000

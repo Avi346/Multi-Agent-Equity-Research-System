@@ -218,6 +218,95 @@ def type_a_lines(lead: dict) -> list[str]:
     return lines
 
 
+def quantity_text(value: float | None) -> str:
+    if value is None:
+        return "n/a"
+    if value == int(value):
+        return f"{value:,.0f}"
+    return f"{value:,.2f}"
+
+
+def range_text(start: float | None, end: float | None, unit: str) -> str:
+    text = f"{quantity_text(start)} to {quantity_text(end)}"
+    if unit:
+        text += " " + unit
+    return text
+
+
+def type_b_row(result: dict, pair: dict) -> str:
+    return (f"| {result['company']} | {pair['from']} to {pair['to']} | "
+            f"{range_text(pair['volume_from'], pair['volume_to'], pair['volume_unit'])} | "
+            f"{change_text(pair['volume_change_pct'], '%')} | "
+            f"{range_text(pair['price_from'], pair['price_to'], pair['price_unit'])} | "
+            f"{change_text(pair['price_change_pct'], '%')} | {change_text(pair['volume_share'], '%')} | "
+            f"{change_text(pair['price_share'], '%')} | {amount_text(pair['revenue_from'])} to "
+            f"{amount_text(pair['revenue_to'])} ({change_text(pair['revenue_change_pct'], '%')}, "
+            f"{result['revenue_basis']}) |")
+
+
+def type_b_notes(lead: dict) -> list[str]:
+    notes = []
+    for result in lead["results"]:
+        for problem in result["problems"]:
+            notes.append(f"- {result['company']}: {problem}.")
+        for pair in result["pairs"]:
+            if pair["problems"]:
+                notes.append(f"- {result['company']}, {pair['from']} to {pair['to']}: no split, because "
+                             + "; ".join(pair["problems"]) + ".")
+    return notes
+
+
+def figure_in_split(lead: dict, item: dict) -> bool:
+    for result in lead["results"]:
+        if result["company"] != item["company"]:
+            continue
+        for pair in result["pairs"]:
+            if not pair["problems"] and item["period"] in [pair["from"], pair["to"]]:
+                return True
+    return False
+
+
+def type_b_lines(lead: dict) -> list[str]:
+    header = ("| Company | Periods | Volume | Change | Price | Change | Share from volume | Share from price | "
+              "Reported revenue, Rs crore |")
+    lines = ["## Volume and price", "", header, "|---|---|---|---|---|---|---|---|---|"]
+    for result in lead["results"]:
+        for pair in result["pairs"]:
+            lines.append(type_b_row(result, pair))
+    used = []
+    not_used = []
+    for item in lead["figures"]:
+        text = f"claim {item['claim']} ({item['company']} {item['period']} {item['input']})"
+        if figure_in_split(lead, item):
+            used.append(text)
+        else:
+            not_used.append(text)
+    if not used:
+        used.append("none")
+    method = ("The split is of volume x price, which is close to but not the same as reported revenue "
+              "(realisation can be net of freight, revenue includes other income streams), so reported revenue is "
+              "shown beside it. Each change is valued at the average of the other, so the two shares add up to 100%. "
+              "Autos price is revenue / units; hospital volume is census beds x occupancy x days. "
+              "Figures used: " + ", ".join(used) + ".")
+    if not_used:
+        method += " Picked but not used, as their pair had no split: " + ", ".join(not_used) + "."
+    lines += ["", method]
+    notes = type_b_notes(lead)
+    if notes:
+        lines += [""] + notes
+    if lead["pick_errors"]:
+        lines.append("The lead's pick of figures was rejected, so none were used: " + "; ".join(lead["pick_errors"]))
+    return lines
+
+
+def calculation_lines(lead: dict) -> list[str]:
+    if not lead.get("results") and not lead.get("pick_errors"):
+        return []
+    if lead.get("question_type") == "B":
+        return [""] + type_b_lines(lead)
+    return [""] + type_a_lines(lead)
+
+
 def rounds_lines(run: Run) -> list[str]:
     lines = ["## Supervisor rounds", ""]
     for entry in run.rounds:
@@ -308,8 +397,7 @@ def make_report(run_id: int) -> None:
         lines = [f"# {run.question}", "",
                  f"Companies: {', '.join(run.companies)} · Periods: {', '.join(run.periods)}", ""]
         lines += conclusion_lines(run.lead)
-        if run.lead.get("results") or run.lead.get("pick_errors"):
-            lines += [""] + type_a_lines(run.lead)
+        lines += calculation_lines(run.lead)
         lines += [""] + findings_lines(groups, run.companies)
         if incomplete:
             lines += ["", "## Incomplete", "", "Stopped by an error: " + ", ".join(incomplete)]
@@ -317,8 +405,8 @@ def make_report(run_id: int) -> None:
         lines += ["", "---", footer(run, verified, unpriced)]
         run.report = "\n".join(lines)
         run.report_data = {"question": run.question, "companies": run.companies, "periods": run.periods,
-                           "conclusion": run.lead.get("conclusion", ""), "type_a": run.lead.get("results", []),
-                           "one_offs": run.lead.get("one_offs", []), "pick_errors": run.lead.get("pick_errors", []),
+                           "conclusion": run.lead.get("conclusion", ""), "question_type": run.lead.get("question_type"), "results": run.lead.get("results", []),
+                           "one_offs": run.lead.get("one_offs", []), "figures": run.lead.get("figures", []), "pick_errors": run.lead.get("pick_errors", []),
                            "lead_error": run.lead.get("error", ""), "findings": groups["findings"],
                            "not_disclosed": groups["not_disclosed"], "disputed": groups["disputed"],
                            "incomplete": incomplete, "rounds": run.rounds, "verified": verified,

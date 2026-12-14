@@ -130,8 +130,130 @@ def pick_one_offs(run: Run, claims: list[Claim], bases: dict) -> tuple[list[dict
         errors = pick_errors(picks, claims_by_id, bases, run.periods)
         if not errors:
             return picked_items(picks, claims_by_id), []
-        messages = with_feedback(messages, reply, "The pick was rejected:\n- " + "\n- ".join(errors)
-                                 + "\nReply with the whole corrected pick as JSON only.")
+        messages = rejected(messages, reply, errors)
+    return [], errors
+
+
+def rejected(messages: list[dict], reply: str, errors: list[str]) -> list[dict]:
+    return with_feedback(messages, reply, "The pick was rejected:\n- " + "\n- ".join(errors)
+                         + "\nReply with the whole corrected pick as JSON only.")
+
+
+def company_inputs(session, companies: list[str]) -> dict:
+    # the figures each company's sector formula needs, with a description for the prompt
+    inputs = {}
+    for company in companies:
+        inputs[company] = {}
+        sector = compute.company_sector(session, company)
+        if sector in config.SECTOR_FORMULAS:
+            inputs[company] = config.SECTOR_FORMULAS[sector]["inputs"]
+    return inputs
+
+
+def figure_item_errors(number: int, item, claims_by_id: dict, inputs: dict, periods: list[str]) -> list[str]:
+    where = f"Item {number}"
+    if not isinstance(item, dict):
+        return [f"{where} must be an object with claim and input."]
+    claim_id = item.get("claim")
+    if not is_whole_number(claim_id) or claim_id not in claims_by_id:
+        return [f"{where}: claim {claim_id} is not one of the findings listed."]
+    claim = claims_by_id[claim_id]
+    names = list(inputs[claim.company])
+    if not names:
+        return [f"{where}: {claim.company} has no volume x price formula, so pick nothing for it."]
+    errors = []
+    if item.get("input") not in names:
+        errors.append(f"{where}: input for {claim.company} must be one of: {', '.join(names)}.")
+    if claim.kind != "numeric" or claim.value is None:
+        errors.append(f"{where}: claim {claim_id} is not a single figure.")
+    # a figure worked out from revenue would be split against revenue again
+    if claim.source == "computed":
+        errors.append(f"{where}: claim {claim_id} is a calculation, not a figure reported in the filings.")
+    # rupee amounts are stored in crore, and a volume, bed count or occupancy is never one
+    if item.get("input") != "price" and claim.unit == "crore":
+        errors.append(f"{where}: claim {claim_id} is an amount in crore, not a {item.get('input')} figure.")
+    if claim.period not in periods:
+        errors.append(f"{where}: claim {claim_id} is for {claim.period}, not one of the periods asked about.")
+    return errors
+
+
+def basis_errors(number: int, claim: Claim, name: str, earlier: list[tuple[Claim, str]]) -> list[str]:
+    # a figure on another basis in the other period would show the change of basis as volume or price
+    for other, other_name in earlier:
+        same_figure = other.company == claim.company and other_name == name
+        if same_figure and other.basis and claim.basis and other.basis != claim.basis:
+            message = (f"Item {number}: claim {claim.id} is {claim.basis} but claim {other.id} ({name} for "
+                       f"{claim.company} in {other.period}) is {other.basis}; pick figures on one basis.")
+            return [message]
+    return []
+
+
+def figure_errors(picks: dict | None, claims_by_id: dict, inputs: dict, periods: list[str]) -> list[str]:
+    if picks is None or not isinstance(picks.get("figures"), list):
+        return ['The reply must be JSON with a "figures" list (it may be empty).']
+    errors = []
+    used_ids = []
+    filled = []
+    earlier = []
+    for number, item in enumerate(picks["figures"], start=1):
+        problems_found = figure_item_errors(number, item, claims_by_id, inputs, periods)
+        if problems_found:
+            errors += problems_found
+            continue
+        claim = claims_by_id[item["claim"]]
+        errors += basis_errors(number, claim, item["input"], earlier)
+        earlier.append((claim, item["input"]))
+        slot = (claim.company, claim.period, item["input"])
+        if claim.id in used_ids:
+            errors.append(f"Item {number}: claim {claim.id} is picked twice.")
+        elif slot in filled:
+            errors.append(f"Item {number}: {item['input']} for {claim.company} in {claim.period} is already "
+                          "picked; pick one finding for each figure.")
+        used_ids.append(claim.id)
+        filled.append(slot)
+    return errors
+
+
+def picked_figures(picks: dict, claims_by_id: dict) -> list[dict]:
+    items = []
+    for item in picks["figures"]:
+        claim = claims_by_id[item["claim"]]
+        items.append({"claim": claim.id, "company": claim.company, "period": claim.period, "input": item["input"],
+                      "value": claim.value, "unit": claim.unit, "basis": claim.basis})
+    return items
+
+
+def inputs_text(session, inputs: dict) -> str:
+    lines = []
+    for company, needed in inputs.items():
+        sector = compute.company_sector(session, company)
+        if not needed:
+            lines.append(f"- {company} ({sector}): no volume x price formula; pick nothing for it")
+            continue
+        described = []
+        for name, description in needed.items():
+            described.append(f'"{name}" = {description}')
+        lines.append(f"- {company} ({sector}): " + "; ".join(described))
+    return "\n".join(lines)
+
+
+def pick_figures(session, run: Run, claims: list[Claim], inputs: dict) -> tuple[list[dict], list[str]]:
+    # the model only says which finding is which figure; code checks the pick and does the maths
+    claims_by_id = {}
+    for claim in claims:
+        claims_by_id[claim.id] = claim
+    messages = [{"role": "system", "content": fill("volume_price.md", {
+                    "{question}": run.question, "{periods}": ", ".join(run.periods),
+                    "{inputs}": inputs_text(session, inputs), "{findings}": findings_text(claims)})},
+                {"role": "user", "content": "Pick the figures."}]
+    errors = []
+    for attempt in range(PLAN_ATTEMPTS):
+        reply = ask(messages, run.id)
+        picks = parse_plan(reply)
+        errors = figure_errors(picks, claims_by_id, inputs, run.periods)
+        if not errors:
+            return picked_figures(picks, claims_by_id), []
+        messages = rejected(messages, reply, errors)
     return [], errors
 
 
@@ -182,7 +304,7 @@ def shown(value: float | None) -> str:
     return str(value)
 
 
-def results_text(results: list[dict]) -> str:
+def type_a_text(results: list[dict]) -> list[str]:
     lines = []
     for result in results:
         for pair in result["pairs"]:
@@ -194,6 +316,37 @@ def results_text(results: list[dict]) -> str:
                 f"{shown(pair['one_off_change'])} crore; change without one-offs "
                 f"{shown(pair['underlying_change'])} crore; share of the profit change from one-offs "
                 f"{shown(pair['one_off_share'])} %.")
+    return lines
+
+
+def type_b_line(result: dict, pair: dict) -> str:
+    where = f"- {result['company']} ({result['sector']}), {pair['from']} to {pair['to']}: "
+    revenue = (f"reported revenue ({result['revenue_basis']}) {shown(pair['revenue_from'])} to "
+               f"{shown(pair['revenue_to'])} crore ({shown(pair['revenue_change_pct'])} %)")
+    if pair["problems"]:
+        return where + "no volume x price split, because " + "; ".join(pair["problems"]) + f"; {revenue}."
+    return (where + f"volume {shown(pair['volume_from'])} to {shown(pair['volume_to'])} {pair['volume_unit']} "
+            f"({shown(pair['volume_change_pct'])} %); price {shown(pair['price_from'])} to {shown(pair['price_to'])} "
+            f"{pair['price_unit']} ({shown(pair['price_change_pct'])} %); of the change in volume x price, "
+            f"{shown(pair['volume_share'])} % came from volume and {shown(pair['price_share'])} % from price; "
+            f"{revenue}.")
+
+
+def type_b_text(results: list[dict]) -> list[str]:
+    lines = []
+    for result in results:
+        for problem in result["problems"]:
+            lines.append(f"- {result['company']}: {problem}.")
+        for pair in result["pairs"]:
+            lines.append(type_b_line(result, pair))
+    return lines
+
+
+def results_text(question_type: str | None, results: list[dict]) -> str:
+    if question_type == "B":
+        lines = type_b_text(results)
+    else:
+        lines = type_a_text(results)
     if not lines:
         return "- none"
     return "\n".join(lines)
@@ -211,14 +364,14 @@ def not_settled_text(session, run: Run) -> str:
     return "\n".join(lines)
 
 
-def write_conclusion(session, run: Run, claims: list[Claim], results: list[dict]) -> dict:
+def write_conclusion(session, run: Run, claims: list[Claim], question_type: str | None, results: list[dict]) -> dict:
     allowed = allowed_values(session, run, claims, results)
     usable_ids = []
     for claim in claims:
         usable_ids.append(claim.id)
     messages = [{"role": "system", "content": fill("lead.md", {
                     "{question}": run.question, "{periods}": ", ".join(run.periods),
-                    "{findings}": findings_text(claims), "{calculations}": results_text(results),
+                    "{findings}": findings_text(claims), "{calculations}": results_text(question_type, results),
                     "{not_settled}": not_settled_text(session, run)})},
                 {"role": "user", "content": "Write the conclusion."}]
     text = ask(messages, run.id)
@@ -236,22 +389,42 @@ def write_conclusion(session, run: Run, claims: list[Claim], results: list[dict]
             "removed_numbers": removed_numbers, "removed_citations": removed_citations}
 
 
+def pick_and_compute(session, run: Run, claims: list[Claim], question_type: str | None, lead: dict) -> None:
+    if question_type == "A":
+        bases = {}
+        for company in run.companies:
+            bases[company] = compute.profit_basis(session, company, run.periods)
+        lead["one_offs"], lead["pick_errors"] = pick_one_offs(run, claims, bases)
+    if question_type == "B":
+        lead["figures"], lead["pick_errors"] = pick_figures(session, run, claims, company_inputs(session, run.companies))
+    # a rejected pick would read as "no one-offs" or "nothing disclosed", so nothing is worked out from it
+    if lead["pick_errors"]:
+        return
+    for company in run.companies:
+        if question_type == "A":
+            lead["results"].append(compute.type_a(session, company, run.periods, lead["one_offs"]))
+        if question_type == "B":
+            lead["results"].append(type_b_result(session, run, company, lead["figures"]))
+
+
+def type_b_result(session, run: Run, company: str, figures: list[dict]) -> dict:
+    # bad data for one company (an odd year end, say) must not stop the conclusion for the others
+    try:
+        return compute.type_b(session, company, run.periods, figures)
+    except ValueError as error:
+        return {"company": company, "sector": "", "revenue_basis": "", "pairs": [],
+                "problems": [f"the volume x price maths stopped: {error}"]}
+
+
 def run_lead(run_id: int, question_type: str | None) -> dict:
     with db.get_session() as session:
         run = session.get(Run, run_id)
         claims = usable_claims(session, run)
-        lead = {"one_offs": [], "pick_errors": [], "results": [], "conclusion": "", "error": ""}
+        lead = {"question_type": question_type, "one_offs": [], "figures": [], "pick_errors": [], "results": [],
+                "conclusion": "", "error": ""}
         try:
-            if question_type == "A":
-                bases = {}
-                for company in run.companies:
-                    bases[company] = compute.profit_basis(session, company, run.periods)
-                lead["one_offs"], lead["pick_errors"] = pick_one_offs(run, claims, bases)
-            # a rejected pick would read as "no one-offs", so no shares are worked out from it
-            if question_type == "A" and not lead["pick_errors"]:
-                for company in run.companies:
-                    lead["results"].append(compute.type_a(session, company, run.periods, lead["one_offs"]))
-            lead.update(write_conclusion(session, run, claims, lead["results"]))
+            pick_and_compute(session, run, claims, question_type, lead)
+            lead.update(write_conclusion(session, run, claims, question_type, lead["results"]))
         except openai.APIError as error:
             # the findings are saved and checked; the report is still made, without a conclusion
             lead["error"] = f"{type(error).__name__}: {error}"

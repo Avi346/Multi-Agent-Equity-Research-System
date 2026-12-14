@@ -12,6 +12,7 @@ VERIFIER_SKILLS = ["reading_results_tables", "units_and_periods", "standalone_vs
 BASE_CALLS = 4
 CALLS_PER_QUESTION = 3
 ONE_CRORE = 10_000_000
+COUNT_WORDS = ["unit", "vehicle", "no", "number"]
 # claims the verifier re-derives; quote claims only need the citation check, computed claims their inputs
 CHECKED_KINDS = ["numeric", "range", "categorical", "not_disclosed"]
 
@@ -103,9 +104,18 @@ def describe(found: dict) -> str:
     return f"{found['value']} {unit} {where}"
 
 
+def bare_scale_as_count(value: float, unit: str, step: float, other_unit: str) -> tuple[float, str, float]:
+    # write_claim stores a bare scale ("in lakh") as crore, like money; beside a count, it is that count
+    if unit == "crore" and other_unit in COUNT_WORDS:
+        return value * ONE_CRORE, other_unit, step * ONE_CRORE
+    return value, unit, step
+
+
 def same_figure(claim_value: float, claim: Claim, found_value: float, found: dict) -> str:
     mine, my_unit, my_step = in_base_units(claim_value, claim.unit, claim.precision)
     theirs, their_unit, their_step = in_base_units(found_value, found["unit"], found["precision"])
+    mine, my_unit, my_step = bare_scale_as_count(mine, my_unit, my_step, their_unit)
+    theirs, their_unit, their_step = bare_scale_as_count(theirs, their_unit, their_step, my_unit)
     if my_unit != their_unit:
         return "different unit"
     if values_agree(mine, my_step, theirs, their_step):

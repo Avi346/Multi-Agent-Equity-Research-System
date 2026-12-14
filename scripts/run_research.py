@@ -6,7 +6,10 @@ from equity_research import db
 from equity_research.db import Claim, Run
 from equity_research.graph import resume_research, run_research
 
-QUESTION = "How much of the change in net profit in FY27Q2 came from one-off items?"
+QUESTIONS = {
+    "A": "How much of the change in net profit in FY27Q2 came from one-off items?",
+    "B": "Was revenue growth in FY27Q2 compared with FY26Q2 driven by volume or by price?",
+}
 COMPANIES = ["hero", "indiacem", "jupiter"]
 PERIODS = ["FY26Q2", "FY27Q2"]
 
@@ -21,10 +24,10 @@ def print_retry(retry: dict) -> None:
     print(f"  second check: {checked['questions']} questions, results={checked['counts']}")
 
 
-def main(total_budget: int, resume_id: int | None) -> None:
+def main(total_budget: int, question_type: str, resume_id: int | None) -> None:
     db.create_db()
     if resume_id is None:
-        result = run_research(QUESTION, COMPANIES, PERIODS, total_budget, question_type="A")
+        result = run_research(QUESTIONS[question_type], COMPANIES, PERIODS, total_budget, question_type=question_type)
     else:
         result = resume_research(resume_id)
     print(f"run {result['run_id']}")
@@ -65,7 +68,7 @@ def main(total_budget: int, resume_id: int | None) -> None:
                   f"{claim.period} {claim.basis}: {claim.value} {unit} (doc {claim.document_id} page {claim.page})")
             if claim.verifier_note:
                 print(f"    {claim.verifier_note}")
-        print(f"lead: one-offs {run.lead.get('one_offs')}, pick errors {run.lead.get('pick_errors')}, "
+        print(f"lead: one-offs {run.lead.get('one_offs')}, figures {run.lead.get('figures')}, pick errors {run.lead.get('pick_errors')}, "
               f"first draft problems {run.lead.get('first_draft_problems')}, "
               f"removed {run.lead.get('removed_numbers')} {run.lead.get('removed_citations')}")
         print(f"seconds by stage {run.seconds_by_stage}, rate limited {run.seconds_rate_limited} s, "
@@ -75,11 +78,19 @@ def main(total_budget: int, resume_id: int | None) -> None:
 
 
 if __name__ == "__main__":
-    # python scripts/run_research.py [total_budget]   or   python scripts/run_research.py --resume RUN_ID
+    usage = "usage: python scripts/run_research.py [total_budget] [A|B]   or   --resume RUN_ID"
     total_budget = 60
+    question_type = "A"
     resume_id = None
-    if len(sys.argv) > 2 and sys.argv[1] == "--resume":
-        resume_id = int(sys.argv[2])
-    elif len(sys.argv) > 1:
-        total_budget = int(sys.argv[1])
-    main(total_budget, resume_id)
+    arguments = sys.argv[1:]
+    if len(arguments) == 2 and arguments[0] == "--resume" and arguments[1].isdigit():
+        resume_id = int(arguments[1])
+        arguments = []
+    for argument in arguments:
+        if argument.isdigit():
+            total_budget = int(argument)
+        elif argument.upper() in QUESTIONS:
+            question_type = argument.upper()
+        else:
+            sys.exit(usage)
+    main(total_budget, question_type, resume_id)

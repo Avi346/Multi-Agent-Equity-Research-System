@@ -157,6 +157,16 @@ def test_compare_turns_counts_into_the_same_unit():
     assert compare(number_claim(12.5, unit="crore"), found(12.5, unit="%"))[0] == "unconfirmed"
 
 
+def test_a_bare_lakh_answer_is_read_as_the_count_it_sits_beside():
+    # "18.68" with unit "lakh" is stored as 0.1868 crore, like money
+    claim = number_claim(18.68, unit="lakh units", precision=2)
+    assert compare(claim, found(0.1868, unit="crore", precision=4))[0] == "verified"
+    assert compare(claim, found(0.1869, unit="crore", precision=4))[0] == "disagreed"
+    assert compare(number_claim(0.1868, unit="crore", precision=4), found(1868000.0, unit="vehicles", precision=0))[0] == "verified"
+    assert compare(number_claim(18.68, unit="%"), found(0.1868, unit="crore", precision=4))[0] == "unconfirmed"
+    assert compare(number_claim(12.5, unit="crore"), found(12.5, unit="crore"))[0] == "verified"
+
+
 def test_compare_missing_and_not_disclosed_answers():
     not_disclosed = Claim(run_id=1, company="hero", kind="not_disclosed", statement="")
     assert compare(not_disclosed, {"found": False})[0] == "verified"

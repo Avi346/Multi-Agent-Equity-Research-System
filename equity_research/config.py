@@ -41,3 +41,18 @@ PRICES_USD_PER_MILLION = {
     "mistralai/mistral-large-4-1t-a52b": (0.70, 2.10),
 }
 RUPEES_PER_DOLLAR = 92.9
+
+# Type B: revenue = volume x price. "inputs" are the figures the lead picks per period. "bed_days" is census beds x
+# occupancy % x days in the period; "revenue_per_unit" is XBRL revenue / units, on revenue_basis, because
+# Hero does not disclose a selling price and its units are the standalone company's
+SECTOR_FORMULAS = {
+    "cement": {"inputs": {"volume": "cement sales volume in tonnes", "price": "realisation per tonne"},
+               "volume": "volume", "price": "price"},
+    "autos": {"inputs": {"volume": "vehicles sold (code works out the price from revenue)"},
+              "volume": "volume", "price": "revenue_per_unit", "revenue_basis": "standalone"},
+    "hospitals": {"inputs": {"beds": "census beds", "occupancy": "average occupancy rate in %",
+                             "price": "ARPOB, average revenue per occupied bed per day"},
+                  "volume": "bed_days", "price": "price"},
+}
+# companies whose volumes are on another basis than their sector's default (notes in data/candidates.csv)
+TYPE_B_REVENUE_BASIS = {"ultratech": "standalone", "maruti": "consolidated", "mm": "standalone"}
