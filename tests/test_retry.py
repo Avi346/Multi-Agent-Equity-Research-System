@@ -259,5 +259,5 @@ def test_a_retry_error_marks_the_round_partial(toolbox, project_dir, monkeypatch
     assert result["results"][0]["retry"]["error"].startswith("APIConnectionError")
     with db.get_session() as session:
         run = session.get(Run, result["run_id"])
-        assert run.status == "partial" and run.report == "Stopped by an error: hero retry"
+        assert run.status == "partial" and run.report_data["incomplete"] == ["hero retry"]
     assert statuses() == ["disagreed"]

@@ -6,7 +6,7 @@ import openai
 import pytest
 from sqlmodel import select
 
-from equity_research import db, llm
+from equity_research import config, db, llm
 from equity_research.agents import supervisor_plan, validate_plan
 from equity_research.db import Claim, Document, Run
 from equity_research.graph import run_research
@@ -14,6 +14,7 @@ from equity_research.graph import run_research
 # round 1 gets three quarters of the total, so a total of 26 lets a 20-call plan through
 TOTAL = 26
 FINISH_REVIEW = {"content": json.dumps({"decision": "finish", "reason": "Everything needed is verified."})}
+CONCLUSION = {"content": "Revenue was 9,999.00 crore [claim 1]."}
 AVAILABLE = {"hero": {"results": ["FY27Q2"], "transcript": ["FY27Q1"]}, "tvsmotor": {"results": ["FY27Q2"]}}
 
 
@@ -135,6 +136,7 @@ def test_investigators_run_in_parallel_and_keep_to_their_company(toolbox, projec
     replies = {
         "supervisor": [{"content": json.dumps(good_plan())}],
         "supervisor_review": [FINISH_REVIEW],
+        "lead": [CONCLUSION],
         "investigator:hero": [
             {"content": "", "tool_calls": [tool_call("h1", "read_page", {"document_id": 2, "page": 1})]},
             {"content": "", "tool_calls": [tool_call("h2", "write_claim", {
@@ -180,13 +182,20 @@ def test_investigators_run_in_parallel_and_keep_to_their_company(toolbox, projec
         assert len(claims) == 1 and claims[0].company == "tvsmotor"
         for claim in claims:
             assert session.get(Document, claim.document_id).company == claim.company
-        # with the verifier off, claims stay pending and no verifier runs
+        # with the verifier off, claims stay pending and no verifier runs; the lead uses them, marked unverified
         assert claims[0].status == "pending" and run.config["verify"] is False
+        assert run.lead["conclusion"] == "Revenue was 9,999.00 crore [claim 1]." and run.lead["removed_numbers"] == []
+        assert "(not verified)" in run.report
     assert "verifier:tvsmotor" not in seen and tvs["verification"] is None
 
 
 def test_a_failed_plan_marks_the_run_failed(toolbox, project_dir, monkeypatch):
     def busy(*args, **kwargs):
+        # a first try that did get an answer is in the log before the provider gives up
+        line = {"time": "2999-01-01 00:00:00", "model": "moonshotai/kimi-k3.1-pro", "run_id": kwargs["run_id"],
+                "agent": "supervisor", "prompt_tokens": 100, "completion_tokens": 10, "seconds": 2.0,
+                "seconds_rate_limited": 0.0}
+        config.LLM_LOG.write_text(json.dumps(line) + "\n", encoding="utf-8")
         raise openai.InternalServerError("busy", response=httpx.Response(503, request=httpx.Request("POST", "https://x")),
                                          body=None)
     monkeypatch.setattr(llm, "call_llm", busy)
@@ -197,6 +206,8 @@ def test_a_failed_plan_marks_the_run_failed(toolbox, project_dir, monkeypatch):
     with db.get_session() as session:
         run = session.get(Run, result["run_id"])
         assert run.status == "failed" and run.report.startswith("Stopped: InternalServerError")
+        # what a failed run used is kept, and a resume adds to it
+        assert run.tokens == 110 and run.seconds_by_stage == {"plan": 2.0}
 
 
 def test_a_bug_in_our_code_marks_the_run_failed_and_still_shows(toolbox, project_dir, monkeypatch):
@@ -228,7 +239,7 @@ def test_an_investigator_error_marks_the_round_partial(toolbox, project_dir, mon
     assert result["results"][0]["error"] and not result["results"][1]["error"]
     with db.get_session() as session:
         run = session.get(Run, result["run_id"])
-        assert run.status == "partial" and run.report == "Stopped by an error: hero"
+        assert run.status == "partial" and run.report_data["incomplete"] == ["hero"]
 
 
 def test_each_company_is_verified_after_its_investigator(toolbox, project_dir, monkeypatch):
@@ -240,6 +251,7 @@ def test_each_company_is_verified_after_its_investigator(toolbox, project_dir, m
     replies = {
         "supervisor": [{"content": json.dumps(good_plan())}],
         "supervisor_review": [FINISH_REVIEW],
+        "lead": [CONCLUSION],
         "investigator:hero": [{"content": "", "tool_calls": [tool_call("h", "finish", {"summary": "Nothing."})]}],
         "investigator:tvsmotor": [
             {"content": "", "tool_calls": [tool_call("t1", "write_claim", tvs_claim)]},
@@ -292,5 +304,5 @@ def test_a_verifier_error_marks_the_round_partial(toolbox, project_dir, monkeypa
     with db.get_session() as session:
         run = session.get(Run, result["run_id"])
         saved = session.exec(select(Claim).where(Claim.run_id == result["run_id"])).one()
-        assert run.status == "partial" and run.report == "Stopped by an error: tvsmotor verifier"
+        assert run.status == "partial" and run.report_data["incomplete"] == ["tvsmotor verifier"]
         assert saved.status == "pending"

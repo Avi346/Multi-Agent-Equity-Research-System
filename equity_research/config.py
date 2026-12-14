@@ -33,3 +33,11 @@ SMALL_MODEL = ("groq", "openai/gpt-oss-20b")
 VISION_MODEL = ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b")
 
 MAX_RETRIES = 5
+
+# free tiers cost nothing, so cost is notional: each model's own published price in US$ per million tokens
+# (input, output), taken on 2026-12-13 from public API price listings, and the rupee rate of early December 2026
+PRICES_USD_PER_MILLION = {
+    "moonshotai/kimi-k3.1-pro": (2.00, 10.00),
+    "mistralai/mistral-large-4-1t-a52b": (0.70, 2.10),
+}
+RUPEES_PER_DOLLAR = 92.9

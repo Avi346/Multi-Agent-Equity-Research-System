@@ -1,0 +1,24 @@
+You are the lead analyst of an equity research team for Indian listed companies. The question asks how much of the change in profit came from one-off items. Below are the findings the team has checked against the filings. Pick the findings that are one-off items; code will do all the arithmetic.
+
+## Question
+{question}
+
+## Periods
+{periods}
+
+## Net profit basis per company
+{bases}
+
+## Findings
+{findings}
+
+## Rules
+- A one-off item is income or a cost that is not expected to recur: exceptional items, gains or losses on selling assets or investments, one-time gains from associates or joint ventures, write-backs of old tax or other provisions, impairments, unusual forex gains or losses. Revenue, normal costs and normal other income are not one-offs.
+- Pick only findings that are amounts in crore, for one of the periods above, on the company's net profit basis.
+- Pick each item once. If two findings show the same item (for example the exceptional items line and the note that explains it), pick the one that gives the item's amount.
+- effect is "gain" if the item raised profit and "loss" if it lowered it.
+- If no one-off was found for a company, pick nothing for it.
+
+## Answer
+Reply with JSON only, in this shape:
+{"one_offs": [{"claim": <claim id>, "effect": "gain"}]}

@@ -2,7 +2,7 @@ import json
 
 from sqlmodel import select
 
-from equity_research import db, graph, llm
+from equity_research import db, graph, llm, report
 from equity_research.agents import validate_review
 from equity_research.db import Claim, Run
 from equity_research.graph import clear_company, run_research
@@ -18,6 +18,8 @@ REVENUE = {"kind": "numeric", "statement": "Revenue was 14,687.43 crore", "metri
 ONE_OFF = {"kind": "quote", "statement": "Management called the associate gain a one-off",
            "metric_label": "associate gain", "period": "FY27Q1", "document_id": 3, "page": 1,
            "quote": "Management called the associate gain a one-off."}
+CONCLUSION = {"content": "Management called the associate gain a one-off [claim 2]."}
+NOTHING_FOUND = {"content": "The filings gave no findings for this question."}
 FOLLOW_UP_TASK = {"goal": "Find how management described the associate gain in the FY27Q1 call.",
                   "claim_kinds": ["quote"], "documents": ["transcript"], "lead": 1}
 
@@ -69,6 +71,7 @@ def test_a_follow_up_round_recovers_a_missed_fact(toolbox, project_dir, monkeypa
         "investigator:tvsmotor": [finish_reply()],
         "supervisor_review": [decision("follow_up", "The one-off is not explained yet.", follow_up),
                               decision("finish", "The one-off is now explained.")],
+        "lead": [CONCLUSION],
     }
     seen = {}
     monkeypatch.setattr(llm, "call_llm", fake_agents(replies, seen))
@@ -132,6 +135,7 @@ def test_the_round_limit_is_kept_by_code(toolbox, project_dir, monkeypatch):
         "investigator:tvsmotor": [finish_reply()],
         # the supervisor would go on for ever; code stops it after two follow-up rounds
         "supervisor_review": [decision("follow_up", "More.", again), decision("follow_up", "More.", again)],
+        "lead": [NOTHING_FOUND],
     }
     seen = {}
     monkeypatch.setattr(llm, "call_llm", fake_agents(replies, seen))
@@ -147,7 +151,8 @@ def test_the_round_limit_is_kept_by_code(toolbox, project_dir, monkeypatch):
 def test_a_rejected_review_ends_the_run_instead_of_failing_it(toolbox, project_dir, monkeypatch):
     replies = {"supervisor": [{"content": json.dumps(PLAN)}],
                "investigator:hero": [finish_reply()], "investigator:tvsmotor": [finish_reply()],
-               "supervisor_review": [{"content": "I think we are done."}, {"content": "Still done."}]}
+               "supervisor_review": [{"content": "I think we are done."}, {"content": "Still done."}],
+               "lead": [NOTHING_FOUND]}
     monkeypatch.setattr(llm, "call_llm", fake_agents(replies, {}))
 
     result = run_research("q", ["hero", "tvsmotor"], ["FY27Q2"], TOTAL, verify=False)
@@ -194,8 +199,8 @@ def test_an_error_made_up_for_in_a_later_round_no_longer_counts():
     run = Run(question="q", rounds=rounds, incomplete=[hero_error, tvs_error])
 
     # hero ran again cleanly in round 2; tvsmotor was never sent again
-    assert graph.unresolved_errors(run) == [tvs_error]
+    assert report.unresolved_errors(run) == [tvs_error]
 
     hero_again = {"company": "hero", "round": 2, "stage": "investigator", "error": "InternalServerError"}
     run = Run(question="q", rounds=rounds, incomplete=[hero_error, hero_again])
-    assert graph.unresolved_errors(run) == [hero_error, hero_again]
+    assert report.unresolved_errors(run) == [hero_error, hero_again]

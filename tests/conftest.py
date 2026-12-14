@@ -23,6 +23,7 @@ def toolbox(monkeypatch, tmp_path):
     SQLModel.metadata.create_all(engine)
     monkeypatch.setattr(db, "engine", engine)
     monkeypatch.setattr(config, "CHECKPOINT_DB", tmp_path / "checkpoints.db")
+    monkeypatch.setattr(config, "LLM_LOG", tmp_path / "llm_calls.jsonl")
     with Session(engine) as session:
         session.add(Run(id=1, question="q"))
         session.add(Document(id=1, company="hero", sector="autos", fy_end="March", period="FY27Q2",

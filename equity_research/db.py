@@ -1,3 +1,5 @@
+import time
+
 from sqlmodel import JSON, Column, Field, Session, SQLModel, create_engine
 
 from equity_research import config
@@ -79,9 +81,15 @@ class Claim(SQLModel, table=True):
     status: str = "pending"
 
 
+def now_text() -> str:
+    # the same format as the lines in llm_calls.jsonl, so the two can be compared as text
+    return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
 class Run(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     question: str
+    created: str = Field(default_factory=now_text)
     route: str | None = None
     companies: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     periods: list[str] = Field(default_factory=list, sa_column=Column(JSON))
@@ -94,7 +102,10 @@ class Run(SQLModel, table=True):
     config: dict = Field(default_factory=dict, sa_column=Column(JSON))
     repeat_id: int = 0
     status: str = "pending"
+    # the lead's one-off picks, the Type A results, the conclusion and what its number check found
+    lead: dict = Field(default_factory=dict, sa_column=Column(JSON))
     report: str = ""
+    report_data: dict = Field(default_factory=dict, sa_column=Column(JSON))
     tokens: int = 0
     cost_inr: float = 0.0
     seconds_total: float = 0.0

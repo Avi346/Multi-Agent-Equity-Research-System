@@ -97,7 +97,7 @@ def test_a_stopped_run_resumes_without_redoing_finished_companies(toolbox, proje
     result = resume_research(2)
 
     # the plan and hero's job were saved, so only tvsmotor runs again, from a clean start
-    assert called == ["investigator:tvsmotor", "investigator:tvsmotor", "supervisor_review"]
+    assert called == ["investigator:tvsmotor", "investigator:tvsmotor", "supervisor_review", "lead", "lead"]
     assert claims_by_company() == {"hero": [14687.43], "tvsmotor": [9999.0]}
     assert [result["results"][0]["company"], result["results"][1]["company"]] == ["hero", "tvsmotor"]
     assert run_row(2).status == "done"
@@ -127,7 +127,7 @@ def test_an_error_in_one_company_marks_only_it_incomplete(toolbox, project_dir, 
     assert hero["error"].startswith("TypeError: a bug in our code") and "Traceback" in hero["error"]
     assert tvs["finished"] and tvs["errors"] == []
     run = run_row(result["run_id"])
-    assert run.status == "partial" and run.report == "Stopped by an error: hero"
+    assert run.status == "partial" and run.report_data["incomplete"] == ["hero"]
     assert run.incomplete == [{"company": "hero", "round": 1, "stage": "investigator",
                                "error": "TypeError: a bug in our code"}]
     # the claim saved before the error is still checked

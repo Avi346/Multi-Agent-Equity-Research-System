@@ -65,6 +65,13 @@ def main(total_budget: int, resume_id: int | None) -> None:
                   f"{claim.period} {claim.basis}: {claim.value} {unit} (doc {claim.document_id} page {claim.page})")
             if claim.verifier_note:
                 print(f"    {claim.verifier_note}")
+        print(f"lead: one-offs {run.lead.get('one_offs')}, pick errors {run.lead.get('pick_errors')}, "
+              f"first draft problems {run.lead.get('first_draft_problems')}, "
+              f"removed {run.lead.get('removed_numbers')} {run.lead.get('removed_citations')}")
+        print(f"seconds by stage {run.seconds_by_stage}, rate limited {run.seconds_rate_limited} s, "
+              f"tokens {run.tokens}")
+        print()
+        print(run.report)
 
 
 if __name__ == "__main__":

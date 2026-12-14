@@ -1,5 +1,6 @@
 import operator
 import sqlite3
+import time
 import traceback
 from typing import Annotated, TypedDict
 
@@ -9,7 +10,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 from sqlmodel import select
 
-from equity_research import agents, config, db, verifier
+from equity_research import agents, config, db, lead, report, verifier
 from equity_research.db import Claim, Run
 
 
@@ -52,8 +53,9 @@ def plan_step(state: ResearchState) -> dict:
 
 
 def send_companies(state: ResearchState) -> list[Send] | str:
+    # with no companies left to send, the lead writes the conclusion
     if not state["jobs"]:
-        return END
+        return "lead"
     jobs = []
     for company, entry in state["jobs"].items():
         job = {"run_id": state["run_id"], "company": company, "round": state["round"],
@@ -73,9 +75,9 @@ def clear_company(run_id: int, company: str, round_number: int) -> None:
             session.delete(claim)
         run = session.get(Run, run_id)
         leads = []
-        for lead in run.leads:
-            if lead["company"] != company or lead["round"] != round_number:
-                leads.append(lead)
+        for entry in run.leads:
+            if entry["company"] != company or entry["round"] != round_number:
+                leads.append(entry)
         run.leads = leads
         session.add(run)
         session.commit()
@@ -224,8 +226,8 @@ def record_review(run_id: int, round_number: int, review: dict, budget_left: int
         run.rounds = rounds
         # new lists, because changing a JSON value in place is not seen as a change and would not be saved
         leads = []
-        for number, lead in enumerate(run.leads, start=1):
-            updated = dict(lead)
+        for number, entry in enumerate(run.leads, start=1):
+            updated = dict(entry)
             if number in lead_numbers:
                 updated["status"] = "followed"
                 updated["followed_in_round"] = round_number + 1
@@ -235,44 +237,12 @@ def record_review(run_id: int, round_number: int, review: dict, budget_left: int
         session.commit()
 
 
-def recovered(entry: dict, rounds: list[dict], incomplete: list[dict]) -> bool:
-    # an error is covered when the same company ran again in a later round without an error
-    for later in rounds:
-        if later["round"] <= entry["round"] or entry["company"] not in later["calls_used"]:
-            continue
-        failed_again = False
-        for other in incomplete:
-            if other["company"] == entry["company"] and other["round"] == later["round"]:
-                failed_again = True
-        if not failed_again:
-            return True
-    return False
-
-
-def unresolved_errors(run: Run) -> list[dict]:
-    # Run.incomplete keeps every error as a log; the status and report only count what was never made up
-    unresolved = []
-    for entry in run.incomplete:
-        if not recovered(entry, run.rounds, run.incomplete):
-            unresolved.append(entry)
-    return unresolved
-
-
 def finish_run(run_id: int) -> None:
     with db.get_session() as session:
         run = session.get(Run, run_id)
         run.status = "done"
-        failed = []
-        for entry in unresolved_errors(run):
-            name = entry["company"]
-            if entry["stage"] != "investigator":
-                name = f"{name} {entry['stage']}"
-            if entry["round"] > 1:
-                name = f"{name} in round {entry['round']}"
-            failed.append(name)
-        if failed:
+        if report.unresolved_errors(run):
             run.status = "partial"
-            run.report = "Stopped by an error: " + ", ".join(sorted(failed))
         session.add(run)
         session.commit()
 
@@ -282,9 +252,13 @@ def review_step(state: ResearchState) -> dict:
     review = decide(state, budget_left)
     record_review(state["run_id"], state["round"], review, budget_left)
     if review["decision"] == "finish":
-        finish_run(state["run_id"])
         return {"jobs": {}}
     return {"jobs": review["companies"], "round": state["round"] + 1}
+
+
+def lead_step(state: ResearchState) -> dict:
+    lead.run_lead(state["run_id"], state["question_type"])
+    return {}
 
 
 def build_graph(checkpointer: SqliteSaver | None = None):
@@ -293,12 +267,14 @@ def build_graph(checkpointer: SqliteSaver | None = None):
     graph.add_node("company", company_step)
     graph.add_node("join", join_step)
     graph.add_node("review", review_step)
+    graph.add_node("lead", lead_step)
     graph.add_edge(START, "plan")
-    graph.add_conditional_edges("plan", send_companies, ["company", END])
+    graph.add_conditional_edges("plan", send_companies, ["company", "lead"])
     graph.add_edge("company", "join")
     graph.add_edge("join", "review")
     # the loop: the review either sends some companies out again or ends the run
-    graph.add_conditional_edges("review", send_companies, ["company", END])
+    graph.add_conditional_edges("review", send_companies, ["company", "lead"])
+    graph.add_edge("lead", END)
     return graph.compile(checkpointer=checkpointer)
 
 
@@ -319,6 +295,7 @@ def run_graph(run_id: int, start: dict | None) -> dict:
     # the run id names the run's thread in the checkpoint file; with no start state, LangGraph goes on
     # from the last saved step, and company jobs that had finished are not run again
     set_status(run_id, "running")
+    started = time.time()
     connection = sqlite3.connect(config.CHECKPOINT_DB, check_same_thread=False)
     checkpointer = SqliteSaver(connection)
     thread = {"configurable": {"thread_id": str(run_id)}}
@@ -328,7 +305,9 @@ def run_graph(run_id: int, start: dict | None) -> dict:
             checkpointer.delete_thread(str(run_id))
         final = build_graph(checkpointer).invoke(start, thread)
     except (ValueError, openai.APIError) as error:
-        # a rejected plan or a provider that gave up: record it so the run is not left running
+        # a rejected plan or a provider that gave up: record it so the run is not left running,
+        # with the tokens and time it used, which a resume adds to
+        report.save_metrics(run_id, time.time() - started)
         mark_failed(run_id, error)
         return {"run_id": run_id, "plan": {}, "results": [], "error": f"{type(error).__name__}: {error}"}
     except Exception as error:
@@ -337,6 +316,10 @@ def run_graph(run_id: int, start: dict | None) -> dict:
         raise
     finally:
         connection.close()
+    # the report is made before the status is set, so a run stopped in between is still "running" and resumes
+    report.save_metrics(run_id, time.time() - started)
+    report.make_report(run_id)
+    finish_run(run_id)
     results = []
     for company in sorted(final["companies"]):
         for result in final["results"]:
