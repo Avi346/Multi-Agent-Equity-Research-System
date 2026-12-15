@@ -6,6 +6,8 @@ data/raw/
 data/xbrl/
 cache/
 *.db
+*.db-shm
+*.db-wal
 llm_calls.jsonl
 
 .venv/
