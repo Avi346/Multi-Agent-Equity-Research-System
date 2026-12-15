@@ -1,0 +1,21 @@
+﻿id,company,period,label,your_value,your_unit,your_document,your_page
+F007,fortis,FY26Q4,Impairment of investment in an associate company (exceptional item),"(1,249)",Rs lakh,results,13
+F016,kims,FY26Q2,Loss on valuation of call options (exceptional item),(3),Rs million,results,5
+F021,kims,FY27Q2,"One-time provision for doubtful debts on government business (in expenses, not an exceptional item)",8,Rs crore,transcript,7
+F038,ultratech,FY27Q1,Provision for disputed liabilities for prior periods (exceptional item),43.23,Rs crore,results,8
+F040,ultratech,FY27Q2,Loss on sale of assets (exceptional item),6.29,Rs crore,results,11
+F046,eicher,FY27Q1,Royal Enfield motorcycles sold,"332,940",units,presentation (same figure in transcript p4),73
+F051,fortis,FY27Q2,Occupancy,72,%,presentation,10
+F053,fortis,FY27Q2,ARPOB,not disclosed,,"presentation (Fortis prints ARPP, not ARPOB: INR 2.10 lakh on p10 and p14; transcript p15 'ARPOB around INR 2 crore per bed' is for one acquired hospital)",
+F062,kims,FY27Q1,Occupied beds,"2,761",beds,presentation,20
+F071,maxhealth,FY27Q1,Census beds,not disclosed,,presentation (no census beds; only operational beds by region on p25),
+F075,medanta,FY27Q1,Average census beds,"3,037",beds,presentation (same figure in the chart on p13),31
+F078,medanta,FY27Q1,Average occupied beds,"1,902",beds,presentation,13
+F084,mm,FY27Q1,Vehicles sold,not disclosed,,"presentation (no total printed, only segments: SUV 175K and LCV<3.5T 74K on p29, trucks and buses 9,389 on p39, last mile mobility 42,276 on p41)",
+F085,nuvoco,FY27Q1,Sales volume,5.3,million tonnes,presentation,7
+F087,nuvoco,FY27Q2,Sales volume,4.7,million tonnes,presentation,7
+F098,rainbow,FY27Q1,ARPOB,"67,256",Rs per occupied bed per day,presentation,19
+F101,rainbow,FY27Q2,Group occupancy,49.2,%,presentation (rounded 49% in the group row on p11),6
+F106,tvsmotor,FY26Q3,Two- and three-wheeler sales incl. international business,15.44,lakh units,"presentation (results p4 prints the exact count 15,44,454 units)",2
+F107,tvsmotor,FY26Q4,Two- and three-wheeler sales incl. international business,15.60,lakh units,"presentation (results p6 prints the exact count 15,60,432 units)",3
+F111,ultratech,FY27Q2,Domestic grey cement sales volume,35.94,million tonnes,presentation,10

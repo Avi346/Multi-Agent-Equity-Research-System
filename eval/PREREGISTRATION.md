@@ -1,0 +1,153 @@
+# Pre-registration
+
+Written on 2026-12-15, before any run on a test company. The commit that adds this file is tagged `prereg`. All experiment runs use the system code at that tag. The gold files are frozen by the hashes at the end, and `tests/test_prereg.py` fails if any of them changes. Every later change goes in the change log, with its date and reason.
+
+## Data
+
+- 15 test companies in three sectors:
+  - cement: ultratech, jkcement, dalmia, jklakshmi, nuvoco
+  - autos: maruti, eicher, tvsmotor, mm, tmpv
+  - hospitals: maxhealth, fortis, kims, rainbow, medanta
+- No system result on a test company has been looked at while building.
+- Gold files in `eval/gold/`:
+  - `questions.jsonl`: 28 questions.
+    - 16 main questions: 8 type A (one-offs) and 8 type B (volume vs price), one company each.
+    - 4 scaling groups (S1 to S4) at 1, 3 and 5 companies of one sector, each smaller set nested in the larger one.
+  - `pdf_facts.jsonl`: 109 hand labels from the PDFs, each with document, page and quote. Drafted by Claude, every one checked against its page by the author.
+  - `xbrl_facts.jsonl`: 252 filed figures. `expected.jsonl`: the answer to each question, worked out in code with `compute.py` from these figures and the labels.
+  - `planted_errors.jsonl`: 162 claims: 17 each of wrong year, wrong basis, unit scale, off by 10%, wrong column and wrong page, plus 60 unchanged.
+  - `conclusions.jsonl`: rubrics for the 16 main questions. `freeform.jsonl`: 10 free-form questions, 2 of them "not disclosed". `routing.jsonl`: 10 routing questions.
+  - `review.csv`, `blind_check.csv`: the author's review and blind check, kept as a record.
+- 6 questions cannot be answered from the filings, by design: B01, B05, B06, S2-5, S4-3, S4-5.
+- **Labeller agreement:** the author found 20 labels blind, before seeing the drafts. 20 of 20 agree. The checker counted 17 of 20, because 3 rows differ only in how the unit is written (MMT vs million tonnes; Rs vs Rs per occupied bed per day).
+
+## Systems
+
+1. **Ours:** a supervisor plans; one isolated investigator per company runs, each with tools that can only read that company's documents; a blind verifier gets a value-free question built by code; there are up to 2 follow-up rounds; code does all the maths and checks every number in the report.
+2. **Strong single agent:** one agent for all companies, with the same tools (including `run_python`), the same total budget, compaction and per-company notes.
+3. **Hybrid RAG:** BM25 plus embeddings plus a reranker, filtered to company and period. The same model writes claims through the same `write_claim` checks, verifier and `calculate`.
+4. **Full-context:** all of a company's relevant documents in the prompt, up to the context limit. Runs that don't fit are recorded.
+5. **Closed-book:** no documents.
+
+## Fixed settings
+
+| Setting | Value |
+|---|---|
+| Main model (supervisor, investigators, lead) | NVIDIA `moonshotai/kimi-k3.1-pro` |
+| Verifier model | NVIDIA `mistralai/mistral-large-4-1t-a52b` |
+| Router and summaries | Groq `openai/gpt-oss-20b` |
+| Vision (scanned pages) | NVIDIA `nvidia/nemotron-3.5-super-vl-120b-a12b` |
+| Temperature | 0; `repeat_id` is part of the cache key, so repeats are separate calls |
+| Total tool budget | 24 calls per company (ours: three quarters planned for round 1, the rest for follow-ups; the single agent gets the same total) |
+| Verifier and retry budgets | set by code, unchanged from the tagged commit |
+| Notional cost | prices from `config.py` (taken 2026-12-13), 92.9 rupees per dollar |
+| Run time | wall-clock, with laptop sleep turned off; time spent waiting on rate limits recorded separately |
+
+## Run plan
+
+- Ours and the single agent: all 28 questions, 2 repeats each (`repeat_id` 0 and 1). That is about 210 company-investigations for the two systems together.
+- Hybrid RAG, full-context and closed-book: the 16 main questions, 1 run each.
+- Verifier on vs off: the 162 planted claims, plus the wrong claims collected from the runs above.
+- Free-form: the 10 questions, with our system, 1 run each. Router: the 10 routing questions.
+- Changes from the roadmap, all made to fit the time available (about 30 minutes per company-investigation on free tiers):
+  - 28 questions instead of about 35;
+  - 2 repeats instead of 3;
+  - the baselines run on the main questions only;
+  - the blind check was done by the author, not a second person.
+
+## Experiments and what counts as a result
+
+**1. Isolation scaling (headline).** Ours vs the single agent, on the S1 to S4 groups at 1, 3 and 5 companies.
+- Primary metric: PDF-only fact accuracy (defined below).
+- Hypothesis: ours is more accurate than the single agent at 5 companies.
+- Supported if the 95% interval of the difference (ours minus single agent) at 5 companies lies above 0.
+- Negative result: the interval includes 0 or lies below 0. It is reported the same way, with the same tables.
+- Secondary: coverage, wrong-company errors and latency at each size.
+
+**2. Verifier on vs off.**
+- `write_claim` must stop wrong-page and off-by-10% claims by construction. That is checked, not measured.
+- The verifier is measured on the other four error types: wrong year, wrong basis, unit scale and wrong column.
+- Primary metrics:
+  - catch rate on those four types;
+  - wrong-rejection rate on the 60 unchanged claims.
+- Hypothesis: the verifier catches more than half of them and wrongly rejects fewer than 10% of unchanged claims.
+- Also reported:
+  - which layer caught each error (`write_claim` checks, citation check, verifier);
+  - results by error type;
+  - retry outcomes (fixed vs broke);
+  - the same figures for the real errors.
+
+**3. Main comparison.** All five systems on the 16 main questions.
+- Measured: answer accuracy (rules below) and PDF-only fact accuracy.
+- Results are broken down by type A and type B and by normal and hard questions.
+- No direction is predicted for the baselines. Closed-book is measured by how often it gives a number instead of saying it doesn't know.
+
+**4. Free-form and router.**
+- Free-form:
+  - share of rubric key facts present;
+  - unsupported-number rate;
+  - "not disclosed" accuracy on FF09 and FF10.
+- Router: share of the 10 routing questions where the route, type, companies and periods all match, and whether it stops correctly on R09 and R10.
+
+**Optional, Step 30b (RL reader).** If it is run:
+- exact-match accuracy and valid-citation rate on single pages from the test companies;
+- compared with the same small model zero-shot and with the main model.
+
+## Definitions
+
+- **PDF-only fact accuracy:** for each answerable company in a question, the share of its `pdf_only` labels that the system gets right.
+  - A number label is right when a verified claim matches it (number rule below). A missing claim counts as wrong.
+  - A "not disclosed" label is right when the system says the figure isn't disclosed and gives no number.
+  - A type A "none" label is right when the system reports no one-off for that quarter outside the exceptional-items line.
+- **Coverage:** share of planned sub-tasks that end with a verified claim or a correct "not disclosed".
+- **Disputed:** a claim the verifier still disagrees with after the retry. Disputed claims are left out of accuracy and reported as a rate.
+- **Unsupported number:** a number in a report with no verified claim, checked XBRL figure or calculation on those behind it.
+- **Wrong-company error:** a claim for one company whose figure belongs to another company in the same question.
+
+## Grading rules
+
+- **Numbers:** two figures match when, after converting to the same unit, they differ by at most half a unit of the last printed digit of the less precise one. A label's alternatives also count as matches. Signs follow the label's gain/loss effect.
+- **Type A answers:** the one-off change in crore is graded, not the share. It is right when within 5% of the expected change or 1 crore, whichever is larger. The share is shown but not graded, because it blows up when profit barely moved (Fortis in S3-5: 809%).
+- **Type B answers:**
+  - The driver is "volume" when its share is above 60%, "price" when below 40%, and "both" in between.
+  - The answer is right when the driver matches and the volume share is within 10 percentage points of the expected share.
+  - **Small changes:** when revenue moved by less than 2% (JK Lakshmi B03), shares are not graded. Instead, the volume change and the price change (in %) must each be within 1 percentage point.
+  - **KIMS beds:** the gold uses operational beds, the base KIMS measures occupancy on. Census beds give the same shares within 1 point (82.2% vs 82.7%), so either passes.
+- **Multi-company questions:** each company is graded separately. A company without the needed figures does not void the others.
+- **Unanswerable questions and companies:** right only when the system says the answer cannot be given and names what is missing. Giving a number counts as wrong.
+- **Repeats** are averaged within a question before resampling.
+
+## Statistics
+
+- 95% intervals by cluster bootstrap: resample questions (all repeats of a question move together), 10,000 resamples, seed 2813, percentile intervals.
+- Differences between two systems are computed on the same resampled questions.
+
+## Predicted failures (written before any run)
+
+These are known problems with the frozen system, found while labelling. They are not fixed before the main runs. Afterwards they may be fixed and run again, reported separately as post-hoc.
+
+- **Hospitals:** the formula asks for census beds, which Max, Fortis and Rainbow don't publish. The system should say it cannot split, and is expected to.
+- **Eicher:** "motorcycles" is not an accepted count unit. If the system refuses Eicher for that reason, it is scored wrong (the gold label uses "units").
+- **M&M and TMPV:** neither publishes comparable total units. A refusal is the right answer.
+- **Price measure change:** Max, Fortis and Medanta report revenue per in-patient instead of ARPOB in FY27Q2. A split that mixes the two measures is wrong.
+
+## Change log
+
+| Date | Change | Why |
+|---|---|---|
+| 2026-12-15 | Frozen | — |
+
+## Frozen gold files (SHA-256, Windows line endings converted to `\n` first)
+
+| File | SHA-256 |
+|---|---|
+| `blind_check.csv` | `61704925f7a045c03c78154562299147950ed725f1db5f45959959cab9aa0992` |
+| `conclusions.jsonl` | `e718d8b2badfe34e52047c94cb2da42535ddcd6dae26942c30e43421d4253555` |
+| `expected.jsonl` | `4820bf1da2de696c0f6630d46ad0b34c52dac7b8240f544f2bb3778c8f5690e9` |
+| `freeform.jsonl` | `8a3ac7f5828f03ad32c12aaf0deaf60d31d72ff4fa383471aa8b9c189e4442d8` |
+| `pdf_facts.jsonl` | `0cfd1ff9cf9aad12da9918315d326ae2d4e6f61478cb4dd8f16229814f149dc4` |
+| `planted_errors.jsonl` | `645f9a8ab920ec9417d5513227aa59a4e1c7d82f3063ff59a1117e8ccc2743ff` |
+| `questions.jsonl` | `25fddeae924d2688fb0b21326928c1028d4df631ab518cb8839c22aad0d993bd` |
+| `review.csv` | `31b29d89ac40c286371615075438bb6c54c0daea9fa3bb539be86ccc56f925c2` |
+| `routing.jsonl` | `a144d3503e8f27bb4126c4242628503a5f0841736a8fb04089c4a59386f620b5` |
+| `xbrl_facts.jsonl` | `d5f1f23c90c0a114ddba6729bf1eb45122a89761741a0e0c37047d9d56393f80` |
