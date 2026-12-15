@@ -30,6 +30,10 @@ def main(total_budget: int, question_type: str, resume_id: int | None) -> None:
         result = run_research(QUESTIONS[question_type], COMPANIES, PERIODS, total_budget, question_type=question_type)
     else:
         result = resume_research(resume_id)
+    print_run(result)
+
+
+def print_run(result: dict) -> None:
     print(f"run {result['run_id']}")
     if result["error"]:
         print(f"stopped: {result['error']}")

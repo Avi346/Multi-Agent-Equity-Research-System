@@ -23,7 +23,9 @@ OTHER_BASIS = {"consolidated": "standalone", "standalone": "consolidated"}
 SKILLS_BY_TYPE = {
     "A": ["reading_results_tables", "units_and_periods", "standalone_vs_consolidated", "finding_one_offs"],
     "B": ["reading_results_tables", "units_and_periods", "standalone_vs_consolidated", "finding_operating_metrics"],
-    None: ["units_and_periods", "standalone_vs_consolidated"],
+    # free-form questions, and runs with no question type
+    None: ["reading_results_tables", "units_and_periods", "standalone_vs_consolidated",
+           "reading_management_commentary"],
 }
 COMPACT_AT_CHARS = 30000
 HARD_LIMIT_CHARS = 60000

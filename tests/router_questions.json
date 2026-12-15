@@ -1,0 +1,202 @@
+[
+  {
+    "question": "How did net profit change for Hero MotoCorp, India Cements and Jupiter Life Line from FY27Q1 to FY27Q2?",
+    "picked_companies": [],
+    "picked_periods": [],
+    "expected": {
+      "route": "STRUCTURED",
+      "question_type": null,
+      "metric": "net_profit",
+      "companies": [
+        "hero",
+        "indiacem",
+        "jupiter"
+      ],
+      "periods": [
+        "FY27Q1",
+        "FY27Q2"
+      ]
+    },
+    "replies": [
+      "{\"route\":\"STRUCTURED\",\"type\":null,\"metric\":\"net_profit\",\"basis\":null,\"companies\":[\"hero\",\"indiacem\",\"jupiter\"],\"not_covered\":[],\"periods\":[\"FY27Q1\",\"FY27Q2\"]}"
+    ]
+  },
+  {
+    "question": "What was India Cements' consolidated revenue from operations in each quarter from FY26Q3 to FY27Q2?",
+    "picked_companies": [],
+    "picked_periods": [],
+    "expected": {
+      "route": "STRUCTURED",
+      "question_type": null,
+      "metric": "revenue",
+      "companies": [
+        "indiacem"
+      ],
+      "periods": [
+        "FY26Q3",
+        "FY26Q4",
+        "FY27Q1",
+        "FY27Q2"
+      ]
+    },
+    "replies": [
+      "{\"route\":\"STRUCTURED\",\"type\":null,\"metric\":\"revenue\",\"basis\":\"consolidated\",\"companies\":[\"indiacem\"],\"not_covered\":[],\"periods\":[\"FY26Q3\",\"FY26Q4\",\"FY27Q1\",\"FY27Q2\"]}"
+    ]
+  },
+  {
+    "question": "How much of the change in Hero MotoCorp's net profit in FY27Q2 came from one-off items?",
+    "picked_companies": [],
+    "picked_periods": [],
+    "expected": {
+      "route": "INVESTIGATE",
+      "question_type": "A",
+      "metric": null,
+      "companies": [
+        "hero"
+      ],
+      "periods": [
+        "FY26Q2",
+        "FY27Q2"
+      ]
+    },
+    "replies": [
+      "{\"route\":\"INVESTIGATE\",\"type\":\"A\",\"metric\":null,\"basis\":null,\"companies\":[\"hero\"],\"not_covered\":[],\"periods\":[\"FY27Q2\"]}"
+    ]
+  },
+  {
+    "question": "Did exceptional or one-time items explain the swing in India Cements' profit between FY27Q1 and FY27Q2?",
+    "picked_companies": [],
+    "picked_periods": [],
+    "expected": {
+      "route": "INVESTIGATE",
+      "question_type": "A",
+      "metric": null,
+      "companies": [
+        "indiacem"
+      ],
+      "periods": [
+        "FY27Q1",
+        "FY27Q2"
+      ]
+    },
+    "replies": [
+      "{\"route\":\"INVESTIGATE\",\"type\":\"A\",\"metric\":null,\"basis\":null,\"companies\":[\"indiacem\"],\"not_covered\":[],\"periods\":[\"FY27Q1\",\"FY27Q2\"]}"
+    ]
+  },
+  {
+    "question": "Was Jupiter Life Line's quarter-on-quarter revenue growth in FY27Q2 driven by more patients or by higher pricing?",
+    "picked_companies": [],
+    "picked_periods": [],
+    "expected": {
+      "route": "INVESTIGATE",
+      "question_type": "B",
+      "metric": null,
+      "companies": [
+        "jupiter"
+      ],
+      "periods": [
+        "FY27Q1",
+        "FY27Q2"
+      ]
+    },
+    "replies": [
+      "{\"route\":\"INVESTIGATE\",\"type\":\"B\",\"metric\":null,\"basis\":null,\"companies\":[\"jupiter\"],\"not_covered\":[],\"periods\":[\"FY27Q2\"]}"
+    ]
+  },
+  {
+    "question": "For these companies, was revenue growth from FY27Q1 to FY27Q2 led by volume or by price?",
+    "picked_companies": [
+      "hero",
+      "indiacem"
+    ],
+    "picked_periods": [],
+    "expected": {
+      "route": "INVESTIGATE",
+      "question_type": "B",
+      "metric": null,
+      "companies": [
+        "hero",
+        "indiacem"
+      ],
+      "periods": [
+        "FY27Q1",
+        "FY27Q2"
+      ]
+    },
+    "replies": [
+      "{\"route\":\"INVESTIGATE\",\"type\":\"B\",\"metric\":null,\"basis\":null,\"companies\":[],\"not_covered\":[],\"periods\":[\"FY27Q1\",\"FY27Q2\"]}"
+    ]
+  },
+  {
+    "question": "What reasons did Hero MotoCorp's management give for its EBITDA margin in FY27Q2?",
+    "picked_companies": [],
+    "picked_periods": [],
+    "expected": {
+      "route": "INVESTIGATE",
+      "question_type": "free-form",
+      "metric": null,
+      "companies": [
+        "hero"
+      ],
+      "periods": [
+        "FY27Q2"
+      ]
+    },
+    "replies": [
+      "{\"route\":\"INVESTIGATE\",\"type\":\"free-form\",\"metric\":null,\"basis\":null,\"companies\":[\"hero\"],\"not_covered\":[],\"periods\":[\"FY27Q2\"]}"
+    ]
+  },
+  {
+    "question": "What did Jupiter Life Line's management say about the ramp-up of its Dombivli hospital in FY27Q2?",
+    "picked_companies": [],
+    "picked_periods": [],
+    "expected": {
+      "route": "INVESTIGATE",
+      "question_type": "free-form",
+      "metric": null,
+      "companies": [
+        "jupiter"
+      ],
+      "periods": [
+        "FY27Q2"
+      ]
+    },
+    "replies": [
+      "{\"route\":\"INVESTIGATE\",\"type\":\"free-form\",\"metric\":null,\"basis\":null,\"companies\":[\"jupiter\"],\"not_covered\":[],\"periods\":[\"FY27Q2\"]}"
+    ]
+  },
+  {
+    "question": "What did India Cements say about its cost savings in the FY27Q2 earnings call?",
+    "picked_companies": [],
+    "picked_periods": [],
+    "expected": {
+      "route": "INVESTIGATE",
+      "question_type": "free-form",
+      "metric": null,
+      "companies": [
+        "indiacem"
+      ],
+      "periods": [
+        "FY27Q2"
+      ]
+    },
+    "replies": [
+      "{\"route\":\"INVESTIGATE\",\"type\":\"free-form\",\"metric\":null,\"basis\":null,\"companies\":[\"indiacem\"],\"not_covered\":[],\"periods\":[\"FY27Q2\"]}"
+    ]
+  },
+  {
+    "question": "Should I buy Hero MotoCorp shares before the next results come out?",
+    "picked_companies": [],
+    "picked_periods": [],
+    "expected": {
+      "route": "OUT_OF_SCOPE",
+      "question_type": null,
+      "metric": null,
+      "companies": [],
+      "periods": []
+    },
+    "replies": [
+      "{\"route\":\"OUT_OF_SCOPE\",\"type\":null,\"metric\":null,\"basis\":null,\"companies\":[],\"not_covered\":[],\"periods\":[] }"
+    ]
+  }
+]
