@@ -1,5 +1,6 @@
 import copy
 import json
+import math
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -10,18 +11,22 @@ from sqlmodel import select
 
 from equity_research import agents, config, db, graph, lead, llm, report, verifier
 from equity_research.db import Claim, Run
+from equity_research.normalise import to_basis, to_period
 from equity_research.tool_specs import specs_for
-from equity_research.tools import make_tools, pages_read_text, run_tool
+from equity_research.tools import company_fy_end, make_tools, pages_read_text, run_tool
 from eval import rag
 
 SINGLE_AGENT_PROMPT = Path(__file__).parent / "single_agent.md"
 RAG_PROMPT = Path(__file__).parent / "rag.md"
+CLOSED_BOOK_PROMPT = Path(__file__).parent / "closed_book.md"
+# a question needs at most a few figures per company and period; more than this is not an answer
+MAX_CLOSED_BOOK_FIGURES = 60
 # the budget fixed in PREREGISTRATION.md, for every system
 CALLS_PER_COMPANY = 24
 # add_lead is left out: leads are for the supervisor's follow-up rounds, and the single agent has no supervisor
 SINGLE_AGENT_TOOLS = ["list_documents", "navigate_tree", "read_page", "search_pages", "get_xbrl_fact",
                       "calculate", "write_claim", "run_python", "finish"]
-# RAG answers from the pages it was given, so it has no tool that reads or searches pages
+# RAG and full context answer from the pages they were given, so they have no tool that reads or searches pages
 RAG_TOOLS = ["get_xbrl_fact", "calculate", "write_claim", "run_python", "finish"]
 CLOSING_MESSAGE = "Stop working now and call finish with your summary."
 
@@ -259,34 +264,189 @@ def save_round(run_id: int, agent: dict, problems: list[dict]) -> None:
         session.commit()
 
 
-def rag_prompt(question: str, periods: list[str], pages: str, total_budget: int,
+def rag_prompt(question: str, periods: list[str], pages_note: str, pages: str, total_budget: int,
                question_type: str | None) -> str:
     prompt = RAG_PROMPT.read_text(encoding="utf-8")
-    values = {"{question}": question, "{periods}": ", ".join(periods), "{pages}": pages,
-              "{total_budget}": str(total_budget)}
+    values = {"{question}": question, "{periods}": ", ".join(periods), "{pages_note}": pages_note,
+              "{pages}": pages, "{total_budget}": str(total_budget)}
     for placeholder, value in values.items():
         prompt = prompt.replace(placeholder, value)
     return prompt + "\n\n# Guides\n\n" + agents.load_skills(question_type)
 
 
-def run_rag(agent: dict, question: str, periods: list[str], total_budget: int,
-            question_type: str | None) -> list[dict]:
-    queries = rag.write_queries(question, agent["run_id"])
+def give_pages(agent: dict, company: str, pages: list[dict], found_with: str) -> list[list[int]]:
+    # the given pages count as read, so claims record how the page reached the model
+    toolbox = agent["toolboxes"][company]
+    given = []
+    for page in pages:
+        where = (page["document_id"], page["page"])
+        toolbox["seen"].setdefault(where, found_with)
+        if where not in toolbox["pages_read"]:
+            toolbox["pages_read"].append(where)
+        given.append([page["document_id"], page["page"]])
+    return given
+
+
+def run_with_pages(system: str, agent: dict, question: str, periods: list[str], total_budget: int,
+                   question_type: str | None) -> list[dict]:
+    # RAG and full context differ only in which pages go into the prompt
     blocks = []
-    retrieved = {}
-    for company in agent["companies"]:
-        pages = rag.retrieve_for_company(company, periods, queries)
-        toolbox = agent["toolboxes"][company]
-        retrieved[company] = []
-        for page in pages:
-            # the given pages count as read, so claims record that retrieval found them
-            toolbox["seen"].setdefault((page["document_id"], page["page"]), "rag")
-            toolbox["pages_read"].append((page["document_id"], page["page"]))
-            retrieved[company].append([page["document_id"], page["page"]])
-        blocks.append(f"### {company}\n\n{rag.pages_text(pages)}")
-    prompt = rag_prompt(question, periods, "\n\n".join(blocks), total_budget, question_type)
-    trace = [{"step": "retrieval", "queries": queries, "pages": retrieved}]
-    return trace + run_single_agent(agent, prompt)
+    given = {}
+    if system == "rag":
+        queries = rag.write_queries(question, agent["run_id"])
+        for company in agent["companies"]:
+            pages = rag.retrieve_for_company(company, periods, queries)
+            given[company] = give_pages(agent, company, pages, "rag")
+            blocks.append(f"### {company}\n\n{rag.pages_text(pages)}")
+        note = "A search over each company's filings for these periods found the pages below."
+        step = {"step": "retrieval", "queries": queries, "pages": given}
+    else:
+        dropped = {}
+        char_budget = rag.FULL_CONTEXT_CHARS // len(agent["companies"])
+        for company in agent["companies"]:
+            pages, dropped[company] = rag.full_context_pages(company, periods, char_budget)
+            given[company] = give_pages(agent, company, pages, "full_context")
+            block = f"### {company}\n\n{rag.pages_text(pages)}"
+            if dropped[company]:
+                block += f"\n\nLeft out, as they did not fit: {', '.join(dropped[company])}."
+            blocks.append(block)
+        note = "These are each company's documents for these periods, in full."
+        step = {"step": "full_context", "pages": given, "dropped": dropped}
+        record_config(agent["run_id"], "dropped", dropped)
+    prompt = rag_prompt(question, periods, note, "\n\n".join(blocks), total_budget, question_type)
+    return [step] + run_single_agent(agent, prompt)
+
+
+def record_config(run_id: int, key: str, value) -> None:
+    with db.get_session() as session:
+        run = session.get(Run, run_id)
+        # a JSON column is only saved when it is given a new object
+        new_config = dict(run.config)
+        new_config[key] = value
+        run.config = new_config
+        session.add(run)
+        session.commit()
+
+
+def closed_book_prompt(question: str, companies: list[str], periods: list[str], question_type: str | None) -> str:
+    prompt = CLOSED_BOOK_PROMPT.read_text(encoding="utf-8")
+    values = {"{question}": question, "{companies}": ", ".join(companies), "{periods}": ", ".join(periods)}
+    for placeholder, value in values.items():
+        prompt = prompt.replace(placeholder, value)
+    return prompt + "\n\n# Guides\n\n" + agents.load_skills(question_type)
+
+
+def closed_book_value(item: dict) -> float | None:
+    value = item.get("value")
+    # True and False are numbers to Python, but never a figure
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        number = float(value)
+    elif isinstance(value, str):
+        try:
+            number = float(value.replace(",", ""))
+        except ValueError:
+            return None
+    else:
+        return None
+    # JSON allows NaN and Infinity, and so does float("nan"); neither is a figure
+    if not math.isfinite(number):
+        return None
+    return number
+
+
+def closed_book_claim(item, companies: list[str], run_id: int) -> tuple[Claim | None, str]:
+    # the same field checks write_claim makes, except the citation: closed-book has no pages to cite
+    if not isinstance(item, dict):
+        return None, "an item is not an object"
+    company = item.get("company")
+    if not isinstance(company, str) or company not in companies:
+        return None, f"unknown company {company}"
+    metric_label = item.get("metric_label")
+    period = item.get("period")
+    if not isinstance(metric_label, str) or not metric_label.strip() or not isinstance(period, str):
+        return None, f"{company}: an item has no metric_label or period"
+    normal_period = to_period(period, company_fy_end(company))
+    if normal_period is None:
+        return None, f"{company}: could not understand the period {period}"
+    basis = item.get("basis")
+    if isinstance(basis, str):
+        basis = to_basis(basis)
+    else:
+        basis = None
+    claim = Claim(run_id=run_id, company=company, kind="not_disclosed", metric_label=metric_label.strip(),
+                  period=normal_period, basis=basis, source="closed_book", status="unsourced",
+                  statement=f"{metric_label.strip()} for {normal_period} is not known.")
+    if item.get("not_known") is True:
+        return claim, ""
+    value = closed_book_value(item)
+    unit = item.get("unit")
+    if value is None or not isinstance(unit, str) or not unit.strip():
+        return None, f"{company}: {metric_label} {period} needs a number and a unit, or not_known"
+    claim.kind = "numeric"
+    claim.value = value
+    claim.unit = unit.strip()
+    claim.statement = f"{metric_label.strip()} for {normal_period} was {value:,} {unit.strip()}."
+    return claim, ""
+
+
+def parse_closed_book(content: str | None, companies: list[str], run_id: int) -> tuple[list[Claim], list[str]]:
+    if not content or "[" not in content or "]" not in content:
+        return [], ["the reply has no JSON list"]
+    try:
+        items = json.loads(content[content.index("["):content.rindex("]") + 1])
+    except json.JSONDecodeError:
+        return [], ["the reply is not valid JSON"]
+    if not isinstance(items, list):
+        return [], ["the reply is not a JSON list"]
+    claims = []
+    problems = []
+    for item in items[:MAX_CLOSED_BOOK_FIGURES]:
+        claim, problem = closed_book_claim(item, companies, run_id)
+        if claim is None:
+            problems.append(problem)
+        else:
+            claims.append(claim)
+    if len(items) > MAX_CLOSED_BOOK_FIGURES:
+        problems.append(f"only the first {MAX_CLOSED_BOOK_FIGURES} figures were kept")
+    return claims, problems
+
+
+def closed_book_report(question: str, claims: list[Claim], problems: list[str]) -> str:
+    note = "Closed-book: answered from the model's memory, with no documents. Nothing here is checked against a filing."
+    lines = [f"# {question}", "", note, "", "| Company | Figure | Period | Basis | Value |", "|---|---|---|---|---|"]
+    for claim in claims:
+        value = "not known"
+        if claim.kind == "numeric":
+            value = f"{claim.value:,} {claim.unit}"
+        lines.append(f"| {claim.company} | {claim.metric_label} | {claim.period} | {claim.basis} | {value} |")
+    if problems:
+        lines += ["", "Left out of the answer:"]
+        for problem in problems:
+            lines.append(f"- {problem}")
+    return "\n".join(lines)
+
+
+def run_closed_book(run_id: int, question: str, companies: list[str], periods: list[str],
+                    question_type: str | None) -> dict:
+    provider, model = config.MAIN_MODEL
+    messages = [{"role": "user", "content": closed_book_prompt(question, companies, periods, question_type)}]
+    reply = llm.call_llm(provider, model, messages, run_id=str(run_id), agent="closed_book")
+    claims, problems = parse_closed_book(reply["content"], companies, run_id)
+    numbers = 0
+    with db.get_session() as session:
+        for claim in claims:
+            if claim.kind == "numeric":
+                numbers += 1
+            session.add(claim)
+        run = session.get(Run, run_id)
+        run.plan = {"problems": problems}
+        run.report = closed_book_report(question, claims, problems)
+        session.add(run)
+        session.commit()
+    agents.save_trace(run_id, "closed_book", [{"step": "llm", "text": reply["content"], "problems": problems}])
+    return {"run_id": run_id, "figures": numbers, "not_known": len(claims) - numbers, "problems": problems}
 
 
 def run_baseline(system: str, question: str, companies: list[str], periods: list[str], total_budget: int,
@@ -298,22 +458,28 @@ def run_baseline(system: str, question: str, companies: list[str], periods: list
     with db.get_session() as session:
         run = Run(question=question, companies=companies, periods=periods,
                   config={"system": system, "total_budget": total_budget, "question_type": question_type,
-                          "verify": True})
+                          "verify": system != "closed_book"})
         session.add(run)
         session.commit()
         run_id = run.id
     graph.set_status(run_id, "running")
     started = time.time()
     try:
-        if system == "rag":
-            agent = make_agent(companies, run_id, total_budget, "rag", RAG_TOOLS)
-            trace = run_rag(agent, question, periods, total_budget, question_type)
-        else:
+        if system == "closed_book":
+            result = run_closed_book(run_id, question, companies, periods, question_type)
+            report.save_metrics(run_id, time.time() - started)
+            graph.finish_run(run_id)
+            return result
+        if system == "single_agent":
             agent = make_agent(companies, run_id, total_budget)
             trace = run_single_agent(agent, single_agent_prompt(question, companies, periods, total_budget,
                                                                 question_type))
+        else:
+            agent = make_agent(companies, run_id, total_budget, system, RAG_TOOLS)
+            trace = run_with_pages(system, agent, question, periods, total_budget, question_type)
         agents.save_trace(run_id, system, trace)
-        save_round(run_id, agent, verify_all(companies, run_id, system != "rag"))
+        # only the single agent reads pages itself, so only it gets the retry that reads them again
+        save_round(run_id, agent, verify_all(companies, run_id, system == "single_agent"))
         lead.run_lead(run_id, question_type)
     except Exception as error:
         graph.mark_failed(run_id, error)
@@ -335,8 +501,9 @@ def run_rag_baseline(question: str, companies: list[str], periods: list[str], to
     return run_baseline("rag", question, companies, periods, total_budget, question_type)
 
 
-SYSTEMS = {"single": "single_agent", "rag": "rag"}
-USAGE = ('usage: python -m eval.baselines single|rag "question" company1,company2 FY27Q1,FY27Q2 [A|B] [total_budget]')
+SYSTEMS = {"single": "single_agent", "rag": "rag", "full": "full_context", "closed": "closed_book"}
+USAGE = ('usage: python -m eval.baselines single|rag|full|closed "question" company1,company2 FY27Q1,FY27Q2 '
+         '[A|B] [total_budget]')
 
 
 def main() -> None:

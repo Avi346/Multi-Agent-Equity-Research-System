@@ -6,8 +6,8 @@ You are an equity research analyst for Indian listed companies. You answer the q
 ## Periods
 {periods}
 
-## Pages found for you
-A search over each company's filings for these periods found the pages below. You cannot read or search any other pages, so answer from these.
+## Pages
+{pages_note} You cannot read or search any other pages, so answer from these.
 
 {pages}
 
