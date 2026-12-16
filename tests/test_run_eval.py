@@ -13,6 +13,7 @@ from eval import run_eval
 def lane_dir(toolbox, tmp_path, monkeypatch):
     monkeypatch.setattr(run_eval, "RESULTS_DIR", tmp_path / "results")
     monkeypatch.setattr(config, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(config, "MAX_RETRIES", config.MAX_RETRIES)
     monkeypatch.setattr(run_eval, "WAIT_SECONDS", 0)
     monkeypatch.setattr(run_eval.time, "sleep", no_sleep)
     return tmp_path
@@ -108,6 +109,7 @@ def test_a_lane_retries_provider_errors_and_skips_finished_jobs_when_restarted(l
     assert outcomes == [("A01", "new", "provider_error"), ("A01", "resume", "done"), ("B01", "new", "done")]
     assert started == ["A01", "B01"] and len(resumed) == 1
     assert config.CACHE_DIR == config.ROOT_DIR / "cache" / "eval" / "ours_r0"
+    assert config.MAX_RETRIES == run_eval.PATIENT_RETRIES
 
 
 def two_jobs(lane):

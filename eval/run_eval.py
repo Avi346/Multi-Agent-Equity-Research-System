@@ -15,6 +15,9 @@ RESULTS_DIR = Path(__file__).parent / "results"
 WAIT_SECONDS = 15 * 60
 # after this many provider errors in one sitting a job is left for the next sitting of its lane
 MAX_ATTEMPTS = 6
+# llm.py waits 15 s more on each try, so 12 tries keep a call waiting out a busy provider for about
+# 16 minutes, where the default 5 give up after 2.5 minutes and stop a job that may have run for 45
+PATIENT_RETRIES = 12
 PROVIDER_ERRORS = ["InternalServerError", "APITimeoutError", "APIConnectionError", "RateLimitError", "APIError"]
 # one lane is one system and one repeat, run as its own process with its own cache folder,
 # so a repeat never replays another repeat's cached replies
@@ -169,6 +172,7 @@ def attempt(system: str, job: dict, state: dict) -> dict:
 def run_lane(lane: str) -> list[dict]:
     system = LANES[lane][0]
     config.CACHE_DIR = config.ROOT_DIR / "cache" / "eval" / lane
+    config.MAX_RETRIES = PATIENT_RETRIES
     RESULTS_DIR.mkdir(exist_ok=True)
     db.create_db()
     jobs = load_jobs(lane)
