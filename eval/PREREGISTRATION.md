@@ -37,7 +37,7 @@ Written on 2026-12-15, before any run on a test company. The commit that adds th
 | Verifier model | NVIDIA `nvidia/nemotron-3-ultra-550b-a55b` (was `mistralai/mistral-large-4-1t-a52b`, see the change log) |
 | Router and summaries | Groq `openai/gpt-oss-20b` |
 | Vision (scanned pages) | NVIDIA `nvidia/nemotron-3.5-super-vl-120b-a12b` |
-| Temperature | 0; `repeat_id` is part of the cache key, so repeats are separate calls |
+| Temperature | 0; each repeat has its own model cache folder, so repeats are separate calls (see the change log) |
 | Total tool budget | 24 calls per company (ours: three quarters planned for round 1, the rest for follow-ups; the single agent gets the same total) |
 | Verifier and retry budgets | set by code, unchanged from the tagged commit |
 | Notional cost | prices from `config.py` (taken 2026-12-13; the new verifier's on 2026-12-15), 92.9 rupees per dollar |
@@ -138,6 +138,9 @@ These are known problems with the frozen system, found while labelling. They are
 | 2026-12-15 | Frozen | — |
 | 2026-12-15 | Verifier model changed from `mistralai/mistral-large-4-1t-a52b` to `nvidia/nemotron-3-ultra-550b-a55b` (US$0.50 / 2.50 per million tokens). Checked on dev companies only. | NVIDIA stopped serving Mistral Large 4 (every call returns 410 Gone), found during the Step 29 live check, before any test run. Of the models NVIDIA still serves that make tool calls, Nemotron Ultra is the largest, from another model family than the main model, and NVIDIA's own, so the least likely to be withdrawn. |
 | 2026-12-16 | An agent reply with no text and no tool calls is no longer kept in the message history (`agents.llm_step`, and the same in the single-agent baseline). The agent still gets its one closing turn. | Nemotron Ultra sometimes sends such a reply, and NVIDIA rejects the next request with 400 when the history holds an empty assistant message, which stopped two verifiers in the dev live check. The change applies to the system and every baseline alike, and was made before any test run. |
+| 2026-12-16 | Repeats are kept apart by a separate model cache folder for each system and repeat (`cache/eval/<lane>`), not by `repeat_id`. | The system never passes `repeat_id` to the model calls, so with one cache repeat 1 would have replayed repeat 0's replies. Found while building the runner, before any test run. |
+| 2026-12-16 | Provider failures are retried by a fixed rule, decided before any test run: our system goes on from its checkpoint; a run whose only failure is the lead gets the lead run again on the same claims; any other run stopped by a provider error (503, 429, timeout, connection) is started again fresh, after a 15-minute wait, as often as needed. Errors that are not the provider's count as they are. Speed and cost are reported from runs that finished on their first try, since a fresh start reuses cached replies from the failed one. | Free-tier limits refill on a rolling window, so these errors say nothing about the systems. Fixing the rule first means no run is redone because its answer looked bad. |
+| 2026-12-16 | Two lanes (for example ours and the single agent, same repeat) may run at the same time, as separate processes. | About 110-120 hours one job at a time; each job's time is still measured on its own, and the two systems meet the same provider load. |
 
 ## Frozen gold files (SHA-256, Windows line endings converted to `\n` first)
 

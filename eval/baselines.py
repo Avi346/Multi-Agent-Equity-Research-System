@@ -481,6 +481,11 @@ def run_baseline(system: str, question: str, companies: list[str], periods: list
         # only the single agent reads pages itself, so only it gets the retry that reads them again
         save_round(run_id, agent, verify_all(companies, run_id, system == "single_agent"))
         lead.run_lead(run_id, question_type)
+    except openai.APIError as error:
+        # a provider that gave up: recorded on the run, as our system's run_graph does, so it can be run again
+        report.save_metrics(run_id, time.time() - started)
+        graph.mark_failed(run_id, error)
+        return {"run_id": run_id, "error": f"{type(error).__name__}: {error}"}
     except Exception as error:
         graph.mark_failed(run_id, error)
         raise
