@@ -246,6 +246,10 @@ def assistant_message(reply: dict) -> dict:
     return message
 
 
+def is_empty(message: dict) -> bool:
+    return "tool_calls" not in message and message["content"].strip() == ""
+
+
 def llm_step(state: InvestigatorState) -> dict:
     toolbox = state["toolbox"]
     if toolbox["role"] == "verifier":
@@ -263,6 +267,9 @@ def llm_step(state: InvestigatorState) -> dict:
     message = assistant_message(reply)
     step = {"step": "llm", "text": message["content"], "tool_calls": message.get("tool_calls", []),
             "history_chars": history_chars(messages)}
+    # NVIDIA rejects a request whose history holds an empty assistant message (400), so it is not kept
+    if is_empty(message):
+        return {"messages": messages, "trace": state["trace"] + [step]}
     return {"messages": messages + [message], "trace": state["trace"] + [step]}
 
 

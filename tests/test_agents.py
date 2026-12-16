@@ -161,6 +161,20 @@ def test_a_reply_without_tools_gets_one_turn_to_finish(toolbox, project_dir, mon
     assert result["finished"] and result["calls_used"] == 0
 
 
+def test_an_empty_reply_is_not_sent_back_to_the_provider(toolbox, project_dir, monkeypatch):
+    replies = [{"content": "", "tool_calls": None},
+               {"content": "", "tool_calls": [tool_call("a", "finish", '{"summary": "Done, see claim 1."}')]}]
+    seen = []
+    monkeypatch.setattr(llm, "call_llm", scripted_llm(replies, seen))
+
+    result = investigator("hero", ["Look around."], run_id=1, budget=3)
+
+    assert result["finished"]
+    assert seen[1][-1] == {"role": "user", "content": "Stop working now and call finish with your summary."}
+    for message in seen[1]:
+        assert message["role"] != "assistant"
+
+
 def test_investigator_stops_when_the_llm_keeps_replying_without_tools(toolbox, project_dir, monkeypatch):
     replies = [{"content": "I think I am done.", "tool_calls": None},
                {"content": "Still done.", "tool_calls": None},

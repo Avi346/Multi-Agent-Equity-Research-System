@@ -28,7 +28,8 @@ PROVIDERS = {
 }
 
 MAIN_MODEL = ("nvidia", "moonshotai/kimi-k3.1-pro")
-VERIFIER_MODEL = ("nvidia", "mistralai/mistral-large-4-1t-a52b")
+# Mistral Large 4 was the verifier until 2026-12-15, when NVIDIA stopped serving it (410 Gone)
+VERIFIER_MODEL = ("nvidia", "nvidia/nemotron-3-ultra-550b-a55b")
 SMALL_MODEL = ("groq", "openai/gpt-oss-20b")
 VISION_MODEL = ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b")
 
@@ -39,6 +40,8 @@ MAX_RETRIES = 5
 PRICES_USD_PER_MILLION = {
     "moonshotai/kimi-k3.1-pro": (2.00, 10.00),
     "mistralai/mistral-large-4-1t-a52b": (0.70, 2.10),
+    # NVIDIA endpoint listing, taken 2026-12-15
+    "nvidia/nemotron-3-ultra-550b-a55b": (0.50, 2.50),
 }
 RUPEES_PER_DOLLAR = 92.9
 
