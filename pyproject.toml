@@ -17,6 +17,9 @@ dev = [
     "pytest",
     "ruff",
 ]
+rag = [
+    "sentence-transformers>=6.3.0",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

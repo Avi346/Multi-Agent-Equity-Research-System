@@ -78,7 +78,7 @@ def test_the_reading_reserve_follows_the_shared_budget(toolbox):
 
 
 def test_the_specs_add_a_company_to_every_tool_but_finish():
-    specs = baselines.single_agent_specs(["hero", "tvsmotor"])
+    specs = baselines.single_agent_specs(["hero", "tvsmotor"], baselines.SINGLE_AGENT_TOOLS)
     names = []
     for item in specs:
         name = item["function"]["name"]
