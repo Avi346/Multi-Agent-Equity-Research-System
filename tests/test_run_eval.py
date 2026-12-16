@@ -163,3 +163,16 @@ def test_only_the_lead_is_run_again_when_only_the_lead_failed(lane_dir, monkeypa
     # on every later try, and never is the whole run started again
     assert len(run_ids) == 2 and leads[0] == (run_ids[0], "A")
     assert len(leads) == 2 * (run_eval.MAX_ATTEMPTS - 1)
+
+
+def test_a_chain_runs_its_lanes_in_order_and_then_once_more(lane_dir, monkeypatch):
+    ran = []
+
+    def fake_lane(lane):
+        ran.append(lane)
+        return []
+    monkeypatch.setattr(run_eval, "run_lane", fake_lane)
+
+    run_eval.run_chain(["rag", "closed"])
+
+    assert ran == ["rag", "closed", "rag", "closed"]

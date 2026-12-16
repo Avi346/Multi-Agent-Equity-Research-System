@@ -221,7 +221,15 @@ def lane_summary(lane: str) -> str:
             f"{counts['provider_error']} waiting to retry, {counts['new']} not started; {seconds / 3600:.1f} h so far")
 
 
-USAGE = "usage: python -m eval.run_eval status | run <lane>, lanes: " + ", ".join(LANES)
+def run_chain(lanes: list[str]) -> None:
+    # lanes one after another; the second pass picks up jobs left waiting when a sitting's tries ran out
+    for sitting in range(2):
+        for lane in lanes:
+            run_lane(lane)
+            print(f"{db.now_text()} pass {sitting + 1}: {lane_summary(lane)}", flush=True)
+
+
+USAGE = "usage: python -m eval.run_eval status | run <lane> | chain <lane>,<lane>,..., lanes: " + ", ".join(LANES)
 
 
 def main() -> None:
@@ -229,11 +237,19 @@ def main() -> None:
         for lane in LANES:
             print(lane_summary(lane))
         return
-    if len(sys.argv) != 3 or sys.argv[1] != "run" or sys.argv[2] not in LANES:
+    if len(sys.argv) != 3 or sys.argv[1] not in ["run", "chain"]:
         print(USAGE)
         return
-    run_lane(sys.argv[2])
-    print(lane_summary(sys.argv[2]))
+    lanes = sys.argv[2].split(",")
+    for lane in lanes:
+        if lane not in LANES:
+            print(USAGE)
+            return
+    if sys.argv[1] == "chain":
+        run_chain(lanes)
+    else:
+        run_lane(lanes[0])
+        print(lane_summary(lanes[0]))
 
 
 if __name__ == "__main__":
