@@ -239,9 +239,11 @@ def assistant_message(reply: dict) -> dict:
     if reply["tool_calls"]:
         calls = []
         for call in reply["tool_calls"]:
-            calls.append({"id": call["id"], "type": "function",
-                          "function": {"name": call["function"]["name"],
-                                       "arguments": call["function"]["arguments"]}})
+            kept = {"id": call["id"], "type": "function",
+                    "function": {"name": call["function"]["name"], "arguments": call["function"]["arguments"]}}
+            if "extra_content" in call:
+                kept["extra_content"] = call["extra_content"]
+            calls.append(kept)
         message["tool_calls"] = calls
     return message
 

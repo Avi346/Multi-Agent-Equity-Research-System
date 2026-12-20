@@ -25,11 +25,18 @@ PROVIDERS = {
         "key_env": "GROQ_API_KEY",
         "max_concurrent": 4,
     },
+    # free tier: 15 calls a minute and 500 a day for Flash Lite
+    "gemini": {
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+        "key_env": "GEMINI_API_KEY",
+        "max_concurrent": 2,
+    },
 }
 
-MAIN_MODEL = ("nvidia", "moonshotai/kimi-k3.1-pro")
-# Mistral Large 4 was the verifier until 2026-12-15, when NVIDIA stopped serving it (410 Gone)
-VERIFIER_MODEL = ("nvidia", "nvidia/nemotron-3-ultra-550b-a55b")
+# v1 ran on Kimi K3.1 Pro with a Nemotron 3 Ultra verifier; from 2026-12-19 NVIDIA stopped answering both.
+# On dev companies the free NVIDIA models (qwen4 35B, nemotron lightning) could not save claims as main model.
+MAIN_MODEL = ("gemini", "gemini-3.5-flash-lite")
+VERIFIER_MODEL = ("nvidia", "nvidia/nemotron-3.5-lightning-30b-a3b")
 SMALL_MODEL = ("groq", "openai/gpt-oss-20b")
 VISION_MODEL = ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b")
 
@@ -42,6 +49,9 @@ PRICES_USD_PER_MILLION = {
     "mistralai/mistral-large-4-1t-a52b": (0.70, 2.10),
     # NVIDIA endpoint listing, taken 2026-12-15
     "nvidia/nemotron-3-ultra-550b-a55b": (0.50, 2.50),
+    # Google's paid-tier list price and the Azure listing, taken 2026-12-20
+    "gemini-3.5-flash-lite": (0.30, 2.50),
+    "nvidia/nemotron-3.5-lightning-30b-a3b": (0.06, 0.22),
 }
 RUPEES_PER_DOLLAR = 92.9
 

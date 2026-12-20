@@ -22,6 +22,7 @@ _log_lock = threading.Lock()
 SERVER_BUSY_WAIT = 15
 # replies are streamed, so this is the longest silence allowed between two pieces, not the length of a call
 STALL_SECONDS = 60
+MAX_REPLY_TOKENS = 16000
 
 
 def get_client(provider: str) -> openai.OpenAI:
@@ -67,6 +68,9 @@ def call_llm(
         kwargs["tools"] = tools
     if extra_body:
         kwargs["extra_body"] = extra_body
+    # a small model can repeat itself without end, and a stream that keeps sending is never stalled
+    if not extra_body or "max_completion_tokens" not in extra_body:
+        kwargs["max_tokens"] = MAX_REPLY_TOKENS
 
     start = time.time()
     with _limits[provider]:
@@ -100,6 +104,20 @@ def worth_retrying(error: openai.APIError) -> bool:
     return not isinstance(error, openai.APIStatusError)
 
 
+def call_position(calls: dict, part) -> int:
+    if part.index is not None:
+        return part.index
+    # Gemini sends no index: a new id starts a new call, a piece without an id continues the last one
+    if part.id:
+        for position, call in calls.items():
+            if call["id"] == part.id:
+                return position
+        return len(calls)
+    if calls:
+        return max(calls)
+    return 0
+
+
 def read_stream(stream) -> tuple[dict, dict]:
     content = ""
     calls = {}
@@ -116,11 +134,16 @@ def read_stream(stream) -> tuple[dict, dict]:
             if pieces is None:
                 pieces = []
             for part in pieces:
-                if part.index not in calls:
-                    calls[part.index] = {"id": "", "type": "function", "function": {"name": "", "arguments": ""}}
-                call = calls[part.index]
+                position = call_position(calls, part)
+                if position not in calls:
+                    calls[position] = {"id": "", "type": "function", "function": {"name": "", "arguments": ""}}
+                call = calls[position]
                 if part.id:
                     call["id"] = part.id
+                # Gemini sends a signature with each tool call and wants it back in the next request
+                extra = part.model_extra
+                if extra and extra.get("extra_content"):
+                    call["extra_content"] = extra["extra_content"]
                 if part.function and part.function.name:
                     call["function"]["name"] += part.function.name
                 if part.function and part.function.arguments:

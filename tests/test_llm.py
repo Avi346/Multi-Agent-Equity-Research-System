@@ -1,9 +1,11 @@
+from types import SimpleNamespace
+
 import httpx
 import openai
 import pytest
 from openai.types.chat import ChatCompletionChunk
 
-from equity_research import config, llm
+from equity_research import agents, config, llm
 
 REQUEST = httpx.Request("POST", "https://example.com")
 
@@ -41,9 +43,11 @@ class FakeCompletions:
     def __init__(self):
         self.calls = 0
         self.attempts = []
+        self.requests = []
 
     def create(self, **kwargs):
         self.calls += 1
+        self.requests.append(kwargs)
         attempt = HELLO
         if self.attempts:
             attempt = self.attempts.pop(0)
@@ -89,6 +93,52 @@ def test_second_call_uses_cache(fake):
     second = llm.call_llm("groq", "m", MESSAGES)
     assert first == second == {"content": "hello", "tool_calls": None}
     assert fake.calls == 1
+
+
+def gemini_piece(call_id, name, arguments, signature=None):
+    # Gemini's tool-call pieces have no index; SimpleNamespace stands in for the SDK's loosely parsed object
+    extra = {}
+    if signature:
+        extra = {"extra_content": {"google": {"thought_signature": signature}}}
+    function = SimpleNamespace(name=name, arguments=arguments)
+    return SimpleNamespace(index=None, id=call_id, function=function, model_extra=extra)
+
+
+def gemini_chunk(pieces):
+    delta = SimpleNamespace(content=None, tool_calls=pieces)
+    return SimpleNamespace(usage=None, choices=[SimpleNamespace(delta=delta)])
+
+
+def test_gemini_calls_without_index_stay_apart_and_keep_their_signature():
+    stream = [
+        gemini_chunk([gemini_piece("a", "read_page", '{"page": 9}', signature="sig-a")]),
+        gemini_chunk([gemini_piece("b", "list_documents", "{}")]),
+        gemini_chunk([gemini_piece(None, None, "")]),
+    ]
+    result = llm.read_stream(stream)[0]
+    assert [call["id"] for call in result["tool_calls"]] == ["a", "b"]
+    assert result["tool_calls"][0]["extra_content"] == {"google": {"thought_signature": "sig-a"}}
+    assert "extra_content" not in result["tool_calls"][1]
+    assert result["tool_calls"][1]["function"] == {"name": "list_documents", "arguments": "{}"}
+
+
+def test_the_signature_goes_back_in_the_next_request():
+    reply = {"content": None, "tool_calls": [
+        {"id": "a", "type": "function", "function": {"name": "list_documents", "arguments": "{}"},
+         "extra_content": {"google": {"thought_signature": "sig"}}}]}
+    message = agents.assistant_message(reply)
+    assert message["tool_calls"][0]["extra_content"] == {"google": {"thought_signature": "sig"}}
+
+
+def test_every_reply_has_a_length_cap(fake):
+    llm.call_llm("groq", "m", MESSAGES)
+    assert fake.requests[0]["max_tokens"] == llm.MAX_REPLY_TOKENS
+
+
+def test_a_callers_own_cap_is_not_doubled(fake):
+    llm.call_llm("groq", "m", MESSAGES, extra_body={"max_completion_tokens": 4000})
+    assert "max_tokens" not in fake.requests[0]
+    assert fake.requests[0]["extra_body"]["max_completion_tokens"] == 4000
 
 
 def test_repeat_id_skips_cache(fake):
