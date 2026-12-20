@@ -163,7 +163,10 @@ def grade_label(label: dict, claims: list[dict], lead: dict, disputed: tuple = (
         if says_not_disclosed(list(disputed), label):
             return None
         return False
-    # "none": the run reports no one-off for that quarter outside the exceptional-items line
+    # "none": the run reports no one-off for that quarter outside the exceptional-items line. It must report on
+    # that company at all: a run that gave no answer would otherwise earn every "none" label
+    if result_for(lead, label["company"]) is None:
+        return False
     for item in lead.get("one_offs", []):
         if same_slot(item, label) and not is_exceptional_line(item, claims):
             return False

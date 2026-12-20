@@ -74,9 +74,13 @@ def test_not_disclosed_label():
 
 def test_none_label():
     label = make_label("none", None, "crore", type="A")
-    assert grade.grade_label(label, [], {"one_offs": []})
-    lead = {"one_offs": [{"company": "acme", "period": "FY27Q1", "value": 5}]}
+    answered = {"results": [{"company": "acme", "pairs": []}]}
+    assert grade.grade_label(label, [], dict(answered, one_offs=[]))
+    lead = dict(answered, one_offs=[{"company": "acme", "period": "FY27Q1", "value": 5}])
     assert not grade.grade_label(label, [], lead)
+    # no answer for the company at all is not "reports no one-off"
+    assert not grade.grade_label(label, [], {"one_offs": []})
+    assert not grade.grade_label(label, [], {})
 
 
 def test_fact_accuracy_skips_unanswerable_companies():
@@ -92,9 +96,10 @@ def test_fact_accuracy_skips_unanswerable_companies():
 def test_none_label_allows_exceptional_items_line():
     label = make_label("none", None, "crore", type="A")
     claims = [{"id": 7, "metric_label": "Exceptional items"}, {"id": 8, "metric_label": "Labour code provision"}]
-    line_only = {"one_offs": [{"company": "acme", "period": "FY27Q1", "claim": 7, "value": -0.02}]}
+    answered = [{"company": "acme", "pairs": []}]
+    line_only = {"results": answered, "one_offs": [{"company": "acme", "period": "FY27Q1", "claim": 7, "value": -0.02}]}
     assert grade.grade_label(label, claims, line_only)
-    other = {"one_offs": [{"company": "acme", "period": "FY27Q1", "claim": 8, "value": 5}]}
+    other = {"results": answered, "one_offs": [{"company": "acme", "period": "FY27Q1", "claim": 8, "value": 5}]}
     assert not grade.grade_label(label, claims, other)
 
 
@@ -194,7 +199,8 @@ def test_perfect_claims_from_gold_score_full_fact_accuracy():
     for question in grade.load_jsonl("questions.jsonl"):
         questions[question["id"]] = question
     for expected in grade.load_jsonl("expected.jsonl"):
-        shares = grade.fact_accuracy(questions[expected["id"]], expected, labels, claims, {})
+        shares = grade.fact_accuracy(questions[expected["id"]], expected, labels, claims,
+                                     {"results": expected["results"]})
         for company, share in shares.items():
             assert share == 1.0, (expected["id"], company)
 
