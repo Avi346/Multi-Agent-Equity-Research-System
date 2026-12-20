@@ -234,3 +234,38 @@ def test_a_provider_error_leaves_a_report_without_a_conclusion(toolbox, project_
 
 def test_a_zero_change_has_no_minus_sign():
     assert report.change_text(-0.0, "%") == "+0.00%"
+
+
+def test_a_total_and_its_items_cannot_both_be_picked(toolbox):
+    set_up_run()
+    impairment = add_claim("Impairment of power plants (exceptional item)", 177.0)
+    labour = add_claim("Labour codes impact (exceptional item)", 5.0)
+    total = add_claim("Exceptional items", -182.0)
+    by_id = usable_by_id()
+
+    picks = {"one_offs": [{"claim": impairment, "effect": "loss"}, {"claim": labour, "effect": "loss"},
+                          {"claim": total, "effect": "loss"}]}
+    assert lead.pick_errors(picks, by_id, BASES, PERIODS) == [
+        (f"Item 3: claim {total} (182.0 crore) equals the other items for hero in FY27Q2 added up, so it is their "
+        "total; pick the items or the total, not both.")]
+    # the items alone, or the total alone, are fine
+    assert lead.pick_errors({"one_offs": picks["one_offs"][:2]}, by_id, BASES, PERIODS) == []
+    assert lead.pick_errors({"one_offs": picks["one_offs"][2:]}, by_id, BASES, PERIODS) == []
+
+
+def test_a_total_of_a_loss_and_a_gain_is_found(toolbox):
+    set_up_run()
+    provision = add_claim("Provision for disputed liabilities (exceptional item)", 43.23)
+    sale = add_claim("Profit on sale of assets (exceptional item)", 29.98)
+    total = add_claim("Exceptional items, net", 13.25)
+    by_id = usable_by_id()
+
+    picks = {"one_offs": [{"claim": provision, "effect": "loss"}, {"claim": sale, "effect": "gain"},
+                          {"claim": total, "effect": "loss"}]}
+    assert len(lead.pick_errors(picks, by_id, BASES, PERIODS)) == 1
+
+
+def test_negative_precision_prints_whole_number():
+    assert report.number_text(500.0, -2) == "500"
+    assert report.number_text(12345.0, -2) == "12,300"
+    assert report.number_text(14687.43, 2) == "14,687.43"

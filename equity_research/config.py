@@ -53,7 +53,9 @@ SECTOR_FORMULAS = {
                "volume": "volume", "price": "price"},
     "autos": {"inputs": {"volume": "vehicles sold (code works out the price from revenue)"},
               "volume": "volume", "price": "revenue_per_unit", "revenue_basis": "standalone"},
-    "hospitals": {"inputs": {"beds": "census beds", "occupancy": "average occupancy rate in %",
+    "hospitals": {"inputs": {"beds": "census beds, or operational beds when the company says its occupancy "
+                                     "is measured on operational beds",
+                             "occupancy": "average occupancy rate in %",
                              "price": "ARPOB, average revenue per occupied bed per day"},
                   "volume": "bed_days", "price": "price"},
 }

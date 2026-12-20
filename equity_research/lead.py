@@ -77,6 +77,7 @@ def pick_errors(picks: dict | None, claims_by_id: dict, bases: dict, periods: li
         return ['The reply must be JSON with a "one_offs" list (it may be empty).']
     errors = []
     picked = []
+    signed = []
     for number, item in enumerate(picks["one_offs"], start=1):
         problems_found = item_errors(number, item, claims_by_id, bases, periods)
         if problems_found:
@@ -86,6 +87,33 @@ def pick_errors(picks: dict | None, claims_by_id: dict, bases: dict, periods: li
         for earlier in picked:
             errors += double_count_errors(number, earlier, claim)
         picked.append(claim)
+        signed.append({"number": number, "claim": claim, "amount": signed_amount(claim.value, item["effect"])})
+    return errors + total_and_parts_errors(signed)
+
+
+def signed_amount(value: float, effect: str) -> float:
+    if effect == "gain":
+        return abs(value)
+    return -abs(value)
+
+
+def total_and_parts_errors(signed: list[dict]) -> list[str]:
+    # a total picked with the items inside it counts them twice: 177 + 5 + the 182 crore line
+    errors = []
+    for pick in signed:
+        others = 0.0
+        count = 0
+        for other in signed:
+            same_place = (other["claim"].company == pick["claim"].company
+                          and other["claim"].period == pick["claim"].period)
+            if other is not pick and same_place:
+                others += other["amount"]
+                count += 1
+        total = abs(pick["amount"])
+        if count >= 2 and abs(abs(others) - total) <= max(0.05, 0.005 * total):
+            errors.append(f"Item {pick['number']}: claim {pick['claim'].id} ({total} crore) equals the other items "
+                          f"for {pick['claim'].company} in {pick['claim'].period} added up, so it is their total; "
+                          "pick the items or the total, not both.")
     return errors
 
 

@@ -16,6 +16,7 @@ You are the lead analyst of an equity research team for Indian listed companies.
 - A one-off item is income or a cost that is not expected to recur: exceptional items, gains or losses on selling assets or investments, one-time gains from associates or joint ventures, write-backs of old tax or other provisions, impairments, unusual forex gains or losses. Revenue, normal costs and normal other income are not one-offs.
 - Pick only findings that are amounts in crore, for one of the periods above, on the company's net profit basis.
 - Pick each item once. If two findings show the same item (for example the exceptional items line and the note that explains it), pick the one that gives the item's amount.
+- If the findings give both an exceptional items total and the items inside it, pick the items, not the total.
 - effect is "gain" if the item raised profit and "loss" if it lowered it.
 - If no one-off was found for a company, pick nothing for it.
 

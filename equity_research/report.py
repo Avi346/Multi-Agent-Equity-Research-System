@@ -122,6 +122,9 @@ def save_metrics(run_id: int, seconds: float) -> None:
 def number_text(value: float, precision: int | None) -> str:
     if precision is None:
         return f"{value:,}"
+    # "Rs 5 bn" kept in crore is exact to the hundreds, a precision of -2; a format needs 0 or more decimals
+    if precision < 0:
+        return f"{round(value, precision):,.0f}"
     return f"{value:,.{precision}f}"
 
 
