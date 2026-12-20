@@ -12,18 +12,17 @@ from eval import run_eval
 
 GOLD_DIR = Path(__file__).parent / "gold"
 
-# words that tie a "not disclosed" claim to a label's item; a label is only matched to a refusal about that item
-ITEM_WORDS = {
-    "one_off": ["one-off", "one off", "one-time", "one time", "exceptional"],
-    "volume": ["volume", "units", "despatch", "dispatch", "tonne"],
-    "price": ["price", "realisation", "realization", "arpob", "per bed", "per patient", "asp"],
-    "beds": ["bed"],
-    "occupied_beds": ["occupied"],
-    "operational_beds": ["operational"],
-    "occupancy": ["occupancy"],
-}
-# a refusal about occupied or operational beds, or about a price per bed, is not one about census beds
-NOT_ITEM_WORDS = {"beds": ["occupied", "operational", "per bed", "arpob"]}
+# a metric label maps to one item: the first in this order whose words it contains, so "realisation per
+# tonne" is a price (not a volume) and "occupied beds" or "revenue per occupied bed" are not census beds
+ITEM_ORDER = [
+    ("price", ["price", "realisation", "realization", "arpob", "revenue per", "per bed", "per patient", "asp"]),
+    ("occupied_beds", ["occupied"]),
+    ("operational_beds", ["operational"]),
+    ("occupancy", ["occupancy"]),
+    ("beds", ["bed"]),
+    ("one_off", ["one-off", "one off", "one-time", "one time", "exceptional"]),
+    ("volume", ["volume", "units", "despatch", "dispatch", "tonne"]),
+]
 COUNT_WORDS = ["units", "unit", "vehicles", "vehicle", "motorcycles", "nos", "numbers"]
 
 
@@ -52,6 +51,9 @@ def unit_scale(unit: str | None, money: bool) -> tuple[int, str]:
     if unit is not None:
         words = unit.lower().strip()
     words = re.sub(r"^(mnt|mmt)$", "million tonnes", words)
+    words = re.sub(r"\bcrs\b", "crore", words)
+    # "Rs./MT of Cement" is a price per tonne; the product named after "of" is not part of the unit
+    words = re.sub(r"\s+of\s+[a-z ]+$", "", words)
     multiplier, rest = compute.unit_parts(words, money)
     if rest in COUNT_WORDS:
         rest = "units"
@@ -113,22 +115,20 @@ def claim_matches(claim: dict, label: dict) -> bool:
     return False
 
 
-def mentions_item(text: str, item: str) -> bool:
-    words = text.lower()
-    for word in NOT_ITEM_WORDS.get(item, []):
-        if word in words:
-            return False
-    for word in ITEM_WORDS[item]:
-        if word in words:
-            return True
-    return False
+def item_of(metric_label: str) -> str | None:
+    words = metric_label.lower()
+    for item, item_words in ITEM_ORDER:
+        for word in item_words:
+            if word in words:
+                return item
+    return None
 
 
 def says_not_disclosed(claims: list[dict], label: dict) -> bool:
     for claim in claims:
         if claim["kind"] != "not_disclosed" or not same_slot(claim, label):
             continue
-        if mentions_item(claim["metric_label"], label["item"]):
+        if item_of(claim["metric_label"]) == label["item"]:
             return True
     return False
 

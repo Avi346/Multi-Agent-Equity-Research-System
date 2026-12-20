@@ -19,6 +19,8 @@ def test_numbers_match_across_scales():
     assert grade.numbers_match(3.896, "million tonnes", 3, 38.96, "Lac Tonnes", False)
     assert grade.numbers_match(7.6, "million tonnes", 1, 7.6, "MnT", False)
     assert grade.numbers_match(4495, "Rs per tonne", 0, 4495, "Rs./MT", False)
+    assert grade.numbers_match(4843, "Rs./MT of Cement", 0, 4843, "Rs./MT", False)
+    assert grade.numbers_match(6632.4, "INR Crs", 1, 6632.42, "crore", True)
 
 
 def test_numbers_match_uses_less_precise_figure():
@@ -62,7 +64,7 @@ def test_not_disclosed_label():
     other = make_claim(None, None, kind="not_disclosed", metric_label="occupancy")
     assert not grade.grade_label(label, [other], {})
     # occupied or operational beds, or a price per bed, are other figures than census beds
-    for metric in ["occupied beds", "operational beds", "revenue per occupied bed"]:
+    for metric in ["occupied beds", "operational beds", "revenue per occupied bed", "ARPOB per bed"]:
         near = make_claim(None, None, kind="not_disclosed", metric_label=metric)
         assert not grade.grade_label(label, [near], {}), metric
     # saying "not disclosed" but still using a number for it is wrong
@@ -285,3 +287,17 @@ def test_paired_difference_uses_shared_questions_only():
     assert summary["questions"] == 2
     assert summary["mean"] == 0.75
     assert 0.5 <= summary["low"] <= summary["high"] <= 1.0
+
+
+def test_item_of_picks_one_item():
+    assert grade.item_of("Cement realisation per tonne") == "price"
+    assert grade.item_of("Cement sales volume (million tonnes)") == "volume"
+    assert grade.item_of("Revenue per occupied bed") == "price"
+    assert grade.item_of("Occupied beds") == "occupied_beds"
+    assert grade.item_of("Census beds") == "beds"
+    assert grade.item_of("Exceptional items") == "one_off"
+    assert grade.item_of("Net profit") is None
+    # a price refusal is not a volume refusal
+    label = make_label("volume", None, "t")
+    refusal = make_claim(None, None, kind="not_disclosed", metric_label="realisation per tonne")
+    assert not grade.grade_label(label, [refusal], {})
