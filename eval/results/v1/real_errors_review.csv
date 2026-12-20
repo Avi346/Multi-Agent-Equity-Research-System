@@ -1,0 +1,9 @@
+claim_id,lane,company,period,basis,metric_label,value,unit,xbrl_value,status,page,quote,is_error
+181,ours_r0,mm,FY27Q1,consolidated,Revenue from operations,57533.44,crore,58187.57,verified,2,"a. Revenue from operations | 57,533.44 | 54,891.55 | 45,435.88 | 1,97,792.78",no
+182,ours_r0,mm,FY26Q4,consolidated,Revenue from operations,54891.55,crore,54981.91,verified,2,"a. Revenue from operations | 57,533.44 | 54,891.55 | 45,435.88 | 1,97,792.78",no
+183,ours_r0,mm,FY27Q1,standalone,Revenue from operations,41919.74,crore,41958.76,verified,18,"a. | Revenue from operations | 41,919.74 | 39,554.13 | 34,083.23 | 1,45,575.77",no
+184,ours_r0,mm,FY26Q4,standalone,Revenue from operations,39554.13,crore,39600.92,verified,18,"a. | Revenue from operations | 41,919.74 | 39,554.13 | 34,083.23 | 1,45,575.77",no
+577,ours_r0,mm,FY27Q1,consolidated,Revenue from operations,57533.44,crore,58187.57,verified,2,"a. Revenue from operations | 57,533.44 | 54,891.55 | 45,435.88 | 1,97,792.78",no
+618,ours_r0,mm,FY26Q4,consolidated,Revenue from operations,54891.55,crore,54981.91,verified,2,"a. Revenue from operations | 57,533.44 | 54,891.55 | 45,435.88 | 1,97,792.78",no
+188,single_r0,mm,FY27Q1,consolidated,Revenue from operations,57533.44,crore,58187.57,verified,2,"a. Revenue from operations | 57,533.44 | 54,891.55 | 45,435.88 | 1,97,792.78",no
+189,single_r0,mm,FY26Q4,consolidated,Revenue from operations,54891.55,crore,54981.91,verified,2,"a. Revenue from operations | 57,533.44 | 54,891.55 | 45,435.88 | 1,97,792.78",no

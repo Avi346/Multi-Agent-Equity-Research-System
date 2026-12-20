@@ -1,0 +1,269 @@
+{
+ "label": "FF01: hand-picked example, not a typical run",
+ "question": "What hurt KIMS's margins in FY27Q2?",
+ "companies": [
+  "kims"
+ ],
+ "periods": [
+  "FY27Q2"
+ ],
+ "plan": {
+  "companies": {
+   "kims": {
+    "budget": 18,
+    "tasks": [
+     {
+      "goal": "Establish the consolidated margin trend by finding revenue, EBITDA and EBITDA margin as reported for FY27Q2, FY27Q1 and FY26Q2, noting the company's EBITDA definition and any adjusted margin measure.",
+      "claim_kinds": [
+       "numeric"
+      ],
+      "documents": [
+       "presentation",
+       "results"
+      ]
+     },
+     {
+      "goal": "Bridge the consolidated FY27Q2 operating-cost movement against FY27Q1 and FY26Q2 by extracting revenue and each disclosed expense line, so the expense categories that grew faster than revenue can be identified.",
+      "claim_kinds": [
+       "numeric"
+      ],
+      "documents": [
+       "results"
+      ]
+     },
+     {
+      "goal": "Find management's stated reasons for the FY27Q2 consolidated margin performance, preserving the exact explanation and whether each reason concerns the quarter, H1 FY27 or a specific business unit.",
+      "claim_kinds": [
+       "quote"
+      ],
+      "documents": [
+       "transcript",
+       "presentation"
+      ]
+     },
+     {
+      "goal": "Determine whether new hospitals, recent acquisitions, expansions or ramp-up units reduced FY27Q2 consolidated margins; save management's attribution and any disclosed unit-level revenue, EBITDA, loss or margin impact.",
+      "claim_kinds": [
+       "numeric",
+       "quote",
+       "not_disclosed"
+      ],
+      "documents": [
+       "presentation",
+       "transcript",
+       "results"
+      ]
+     },
+     {
+      "goal": "Identify any exceptional, one-off, accounting or acquisition-related item in the consolidated FY27Q2 results that affected reported profitability or comparability, including its amount and treatment, or record that none was disclosed.",
+      "claim_kinds": [
+       "numeric",
+       "quote",
+       "not_disclosed"
+      ],
+      "documents": [
+       "results",
+       "transcript"
+      ]
+     },
+     {
+      "goal": "Find any change in operating, payer, specialty or regional mix during FY27Q2 that management explicitly linked to margins, and save the supporting operating metrics and comparatives where disclosed.",
+      "claim_kinds": [
+       "numeric",
+       "quote",
+       "not_disclosed"
+      ],
+      "documents": [
+       "presentation",
+       "transcript"
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "rounds": [
+  {
+   "round": 1,
+   "calls_used": {
+    "kims": 17
+   },
+   "decision": "follow_up",
+   "reason": "The verified claims quantify FY27Q2 EBITDA and management's adjusted EBITDA measure, but they do not explain which operating costs or business factors hurt margins. The revenue base remains disputed, the reported margin is unconfirmed, and neither the expense comparison nor management's attribution was completed. The fair-valuation gain affects PBT and PAT and does not itself explain operating-margin pressure.",
+   "budget_left": 7,
+   "leads_followed": [],
+   "follow_up": {
+    "kims": {
+     "budget": 7,
+     "tasks": [
+      {
+       "goal": "Find what management said hurt KIMS's consolidated margins in FY27Q2. Start with the FY27Q2 transcript's opening remarks and Q&A, then check the presentation's commentary and hospital or segment pages. Save management's exact explanations with the speaker, period and basis, including any quantified impact and whether each pressure is recurring or transitional; distinguish quarter from half-year commentary and do not treat analyst suggestions as management explanations.",
+       "claim_kinds": [
+        "quote",
+        "numeric"
+       ],
+       "documents": [
+        "transcript",
+        "presentation"
+       ]
+      },
+      {
+       "goal": "Starting with the consolidated FY27Q2 results statement and its notes, verify the total-revenue base and reported EBITDA margin for the quarter, then compare the year-ago and previous-quarter columns to identify the expense movements associated with the margin pressure. Use the FY27Q2 presentation for operating detail not available in the results, keep reported figures separate from management's pre-Ind AS EBITDA excluding other income, and do not infer causation from numerical movements alone.",
+       "claim_kinds": [
+        "numeric"
+       ],
+       "documents": [
+        "results",
+        "presentation"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "round": 2,
+   "calls_used": {
+    "kims": 6
+   },
+   "decision": "finish",
+   "reason": "only 1 tool calls left",
+   "budget_left": 1,
+   "leads_followed": []
+  }
+ ],
+ "leads": [],
+ "conclusion": "The identifiable operational drag on KIMS’s FY27Q2 EBITDA margin was programs in two hospitals, with management describing a monthly impact in each centre. [claim 1363] The available excerpt does not identify the speaker or establish whether the pressure was recurring or transitional, so its persistence cannot be determined. [claim 1363]\n\nConsolidated Group EBITDA was 278.9 crore, while management’s adjusted EBITDA measure—on a pre-Ind AS basis and excluding other income—was 232 crore; consolidated revenue from operations was 1,344 crore. [claim 1352] [claim 1354] [claim 1362] Separately, PBT and PAT included a 13.2 crore net gain on fair valuation of a call option, an accounting item affecting comparability with the year-ago quarter rather than a disclosed operational cause of the margin pressure. [claim 1355] [claim 1363]",
+ "results": [],
+ "report": "# What hurt KIMS's margins in FY27Q2?\n\nCompanies: kims · Periods: FY27Q2\n\n## Conclusion\n\nThe identifiable operational drag on KIMS’s FY27Q2 EBITDA margin was programs in two hospitals, with management describing a monthly impact in each centre. [claim 1363] The available excerpt does not identify the speaker or establish whether the pressure was recurring or transitional, so its persistence cannot be determined. [claim 1363]\n\nConsolidated Group EBITDA was 278.9 crore, while management’s adjusted EBITDA measure—on a pre-Ind AS basis and excluding other income—was 232 crore; consolidated revenue from operations was 1,344 crore. [claim 1352] [claim 1354] [claim 1362] Separately, PBT and PAT included a 13.2 crore net gain on fair valuation of a call option, an accounting item affecting comparability with the year-ago quarter rather than a disclosed operational cause of the margin pressure. [claim 1355] [claim 1363]\n\n## Findings\n\n### kims\n- [claim 1352] Consolidated Group EBITDA was Rs 2,789 million in FY27Q2, as shown in the Q2 FY27 Group column of the investor presentation: **278.9 crore** (FY27Q2, consolidated). [presentation FY27Q2, page 24](<data/raw/kims/FY27Q2/presentation.pdf#page=24>): \"EBITDA (Rs.in Mn) | (910) | (252) | (246) | (253) | (192) | (54) | 8,282 | 4,079 | 5,187 | 2,082 | 2,398 | 2,789\"\n- [claim 1354] Management reported consolidated FY27Q2 EBITDA on a pre-Ind AS basis and excluding other income of INR232 crores, the company's adjusted EBITDA measure: **232 crore** (FY27Q2, consolidated). [transcript FY27Q2, page 4](<data/raw/kims/FY27Q2/transcript.pdf#page=4>): \"Consolidated EBITDA, pre-Ind AS, and excluding other income of INR232 crores, a growth of 17.9% year-on-year, and a growth of 12.6% quarter-on-quarter basis.\"\n- [claim 1355] Consolidated FY27Q2 PBT and PAT include a net gain on fair valuation of a call option of Rs 132 million, an accounting item affecting comparability with the year-ago quarter: **13.2 crore** (FY27Q2, consolidated). [presentation FY27Q2, page 21](<data/raw/kims/FY27Q2/presentation.pdf#page=21>): \"*PBT and PAT include (Loss)/gain on fair valuation of Call option (net) (3) Mn In Q2 FY26 & 132 Mn In Q2 FY27.\"\n- [claim 1362] KIMS reported consolidated revenue from operations of INR1,344 crores for Q2 FY27 in the earnings-call transcript: **1,344 crore** (FY27Q2, consolidated). [transcript FY27Q2, page 4](<data/raw/kims/FY27Q2/transcript.pdf#page=4>): \"Consolidated revenue from operations of INR1,344 crores\"\n- [claim 1363] Management said that programs in two hospitals dragged EBITDA margin by INR 2 crores per month in each centre; the available index excerpt does not identify the speaker or establish whether the pressure is recurring or transitional: **\"programs in two of our hospitals, that has dragged the EBITDA margin by INR 2 crores per month in each of the center\"** (FY27Q2, consolidated). [transcript FY27Q2, page 13](<data/raw/kims/FY27Q2/transcript.pdf#page=13>): \"programs in two of our hospitals, that has dragged the EBITDA margin by INR 2 crores per month in each of the center\"\n\n## Disputed (not used in the conclusion)\n\n- [claim 1351] kims: Consolidated Group total revenue was Rs 13,630 million in FY27Q2, as shown in the Q2 FY27 Group column of the investor presentation. (FY27Q2). the verifier found 1344.4 crore (doc 202 page 5, column '30-Sep-26'); kept by the investigator: The cited presentation explicitly labels the Group figure as Total Revenue, and it matches the consolidated statement's Total Income line, which includes other income. The verifier instead used revenue from operations, a narrower metric.\n\n## Supervisor rounds\n\n- Round 1: tool calls used: kims 17. Then follow_up: The verified claims quantify FY27Q2 EBITDA and management's adjusted EBITDA measure, but they do not explain which operating costs or business factors hurt margins. The revenue base remains disputed, the reported margin is unconfirmed, and neither the expense comparison nor management's attribution was completed. The fair-valuation gain affects PBT and PAT and does not itself explain operating-margin pressure.\n- Round 2: tool calls used: kims 6. Then finish: only 1 tool calls left\n\n---\nTook 2,415 s · ₹45.07 · 5 claims verified",
+ "claims": [
+  {
+   "id": 1351,
+   "company": "kims",
+   "round": 1,
+   "kind": "numeric",
+   "statement": "Consolidated Group total revenue was Rs 13,630 million in FY27Q2, as shown in the Q2 FY27 Group column of the investor presentation.",
+   "metric_label": "Total revenue (Group)",
+   "value": 1363.0,
+   "unit": "crore",
+   "period": "FY27Q2",
+   "basis": "consolidated",
+   "source": "pdf",
+   "document": "data/raw/kims/FY27Q2/presentation.pdf",
+   "page": 24,
+   "quote": "Total Revenue (Rs.in Mn) | 1,025 | 31 | 1,916 | 29 | 810 | 1,106 | 39,308 | 18,436 | 25,589 | 9,649 | 11,959 | 13,630",
+   "status": "disputed",
+   "verifier_note": "the verifier found 1344.4 crore (doc 202 page 5, column '30-Sep-26'); kept by the investigator: The cited presentation explicitly labels the Group figure as Total Revenue, and it matches the consolidated statement's Total Income line, which includes other income. The verifier instead used revenue from operations, a narrower metric."
+  },
+  {
+   "id": 1352,
+   "company": "kims",
+   "round": 1,
+   "kind": "numeric",
+   "statement": "Consolidated Group EBITDA was Rs 2,789 million in FY27Q2, as shown in the Q2 FY27 Group column of the investor presentation.",
+   "metric_label": "EBITDA (Group)",
+   "value": 278.9,
+   "unit": "crore",
+   "period": "FY27Q2",
+   "basis": "consolidated",
+   "source": "pdf",
+   "document": "data/raw/kims/FY27Q2/presentation.pdf",
+   "page": 24,
+   "quote": "EBITDA (Rs.in Mn) | (910) | (252) | (246) | (253) | (192) | (54) | 8,282 | 4,079 | 5,187 | 2,082 | 2,398 | 2,789",
+   "status": "verified",
+   "verifier_note": "the verifier found 278.9 crore (doc 203 page 21, column 'Q2 FY27')"
+  },
+  {
+   "id": 1353,
+   "company": "kims",
+   "round": 1,
+   "kind": "numeric",
+   "statement": "Consolidated Group EBITDA margin was 20.5% of total revenue in FY27Q2, as shown in the Q2 FY27 Group column of the investor presentation.",
+   "metric_label": "EBITDA % to total revenue (Group)",
+   "value": 20.5,
+   "unit": "percent",
+   "period": "FY27Q2",
+   "basis": "consolidated",
+   "source": "pdf",
+   "document": "data/raw/kims/FY27Q2/presentation.pdf",
+   "page": 24,
+   "quote": "EBITDA % to Total Revenue | (88.8%) | (812.9%) | (12.8%) | (872.4%) | (23.7%) | (4.9%) | 21.1% | 22.1% | 20.3% | 21.6% | 20.1% | 20.5%",
+   "status": "unconfirmed",
+   "verifier_note": "the verifier did not find it"
+  },
+  {
+   "id": 1354,
+   "company": "kims",
+   "round": 1,
+   "kind": "numeric",
+   "statement": "Management reported consolidated FY27Q2 EBITDA on a pre-Ind AS basis and excluding other income of INR232 crores, the company's adjusted EBITDA measure.",
+   "metric_label": "EBITDA pre-Ind AS excluding other income",
+   "value": 232.0,
+   "unit": "crore",
+   "period": "FY27Q2",
+   "basis": "consolidated",
+   "source": "pdf",
+   "document": "data/raw/kims/FY27Q2/transcript.pdf",
+   "page": 4,
+   "quote": "Consolidated EBITDA, pre-Ind AS, and excluding other income of INR232 crores, a growth of 17.9% year-on-year, and a growth of 12.6% quarter-on-quarter basis.",
+   "status": "verified",
+   "verifier_note": "the verifier found 232.0 crore (doc 204 page 4, column 'Q2 FY27')"
+  },
+  {
+   "id": 1355,
+   "company": "kims",
+   "round": 1,
+   "kind": "numeric",
+   "statement": "Consolidated FY27Q2 PBT and PAT include a net gain on fair valuation of a call option of Rs 132 million, an accounting item affecting comparability with the year-ago quarter.",
+   "metric_label": "Gain on fair valuation of call option (net) included in PBT and PAT",
+   "value": 13.2,
+   "unit": "crore",
+   "period": "FY27Q2",
+   "basis": "consolidated",
+   "source": "pdf",
+   "document": "data/raw/kims/FY27Q2/presentation.pdf",
+   "page": 21,
+   "quote": "*PBT and PAT include (Loss)/gain on fair valuation of Call option (net) (3) Mn In Q2 FY26 & 132 Mn In Q2 FY27.",
+   "status": "verified",
+   "verifier_note": "the verifier found 13.2 crore (doc 203 page 21, column 'Q2 FY27')"
+  },
+  {
+   "id": 1362,
+   "company": "kims",
+   "round": 2,
+   "kind": "numeric",
+   "statement": "KIMS reported consolidated revenue from operations of INR1,344 crores for Q2 FY27 in the earnings-call transcript.",
+   "metric_label": "Revenue from operations",
+   "value": 1344.0,
+   "unit": "crore",
+   "period": "FY27Q2",
+   "basis": "consolidated",
+   "source": "pdf",
+   "document": "data/raw/kims/FY27Q2/transcript.pdf",
+   "page": 4,
+   "quote": "Consolidated revenue from operations of INR1,344 crores",
+   "status": "verified",
+   "verifier_note": "the verifier found 1344.4 crore (doc 202 page 5, column 'Quarter Ended 30-Sep-26')"
+  },
+  {
+   "id": 1363,
+   "company": "kims",
+   "round": 2,
+   "kind": "quote",
+   "statement": "Management said that programs in two hospitals dragged EBITDA margin by INR 2 crores per month in each centre; the available index excerpt does not identify the speaker or establish whether the pressure is recurring or transitional.",
+   "metric_label": "Management explanation of EBITDA margin pressure",
+   "value": null,
+   "unit": "INR crore per month per centre",
+   "period": "FY27Q2",
+   "basis": "consolidated",
+   "source": "pdf",
+   "document": "data/raw/kims/FY27Q2/transcript.pdf",
+   "page": 13,
+   "quote": "programs in two of our hospitals, that has dragged the EBITDA margin by INR 2 crores per month in each of the center",
+   "status": "verified",
+   "verifier_note": "checked by the citation check only"
+  }
+ ],
+ "seconds": 2415.0,
+ "cost_inr": 45.07
+}

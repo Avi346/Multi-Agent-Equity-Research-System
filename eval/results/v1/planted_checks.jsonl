@@ -1,0 +1,162 @@
+{"id": "P001", "error": "wrong_year", "company": "mm", "layer": "passed", "reason": "", "run_id": 174, "claim_id": null}
+{"id": "P028", "error": "none", "company": "mm", "layer": "passed", "reason": "", "run_id": 174, "claim_id": null}
+{"id": "P035", "error": "none", "company": "mm", "layer": "passed", "reason": "", "run_id": 174, "claim_id": null}
+{"id": "P039", "error": "off_by_10_percent", "company": "mm", "layer": "write_claim", "reason": "The value 51797.82 is not in the quote.", "run_id": 174, "claim_id": null}
+{"id": "P043", "error": "wrong_year", "company": "mm", "layer": "passed", "reason": "", "run_id": 174, "claim_id": null}
+{"id": "P051", "error": "wrong_basis", "company": "mm", "layer": "passed", "reason": "", "run_id": 174, "claim_id": null}
+{"id": "P078", "error": "wrong_year", "company": "mm", "layer": "passed", "reason": "", "run_id": 174, "claim_id": null}
+{"id": "P080", "error": "unit_scale", "company": "mm", "layer": "passed", "reason": "", "run_id": 174, "claim_id": null}
+{"id": "P085", "error": "wrong_year", "company": "mm", "layer": "passed", "reason": "", "run_id": 174, "claim_id": null}
+{"id": "P092", "error": "wrong_year", "company": "mm", "layer": "passed", "reason": "", "run_id": 174, "claim_id": null}
+{"id": "P097", "error": "wrong_page", "company": "mm", "layer": "citation", "reason": "The quote is not on page 8. Closest text on the page: \"16 | Net Profit Margin (%) | 9.57% | 9.64% | 8.31% | 9.37% | 8.84%\". Copy the words exactly.", "run_id": 174, "claim_id": null}
+{"id": "P119", "error": "none", "company": "mm", "layer": "passed", "reason": "", "run_id": 174, "claim_id": null}
+{"id": "P162", "error": "none", "company": "mm", "layer": "passed", "reason": "", "run_id": 174, "claim_id": null}
+{"id": "P002", "error": "wrong_basis", "company": "fortis", "layer": "passed", "reason": "", "run_id": 175, "claim_id": null}
+{"id": "P004", "error": "off_by_10_percent", "company": "fortis", "layer": "write_claim", "reason": "The value -1124.0 is not in the quote.", "run_id": 175, "claim_id": null}
+{"id": "P023", "error": "wrong_basis", "company": "fortis", "layer": "passed", "reason": "", "run_id": 175, "claim_id": null}
+{"id": "P026", "error": "wrong_column", "company": "fortis", "layer": "passed", "reason": "", "run_id": 175, "claim_id": null}
+{"id": "P032", "error": "off_by_10_percent", "company": "fortis", "layer": "write_claim", "reason": "The value 328.0 is not in the quote.", "run_id": 175, "claim_id": null}
+{"id": "P048", "error": "wrong_page", "company": "fortis", "layer": "citation", "reason": "The quote is not on page 3. Closest text on the page: \"and | consultation | with | external | legal | counsel, | a | further | provision | has | been | made | and\". Copy the words exactly.", "run_id": 175, "claim_id": null}
+{"id": "P060", "error": "off_by_10_percent", "company": "fortis", "layer": "write_claim", "reason": "The value -1328.0 is not in the quote.", "run_id": 175, "claim_id": null}
+{"id": "P066", "error": "unit_scale", "company": "fortis", "layer": "passed", "reason": "", "run_id": 175, "claim_id": null}
+{"id": "P074", "error": "off_by_10_percent", "company": "fortis", "layer": "write_claim", "reason": "The value 46747.0 is not in the quote.", "run_id": 175, "claim_id": null}
+{"id": "P082", "error": "wrong_column", "company": "fortis", "layer": "passed", "reason": "", "run_id": 175, "claim_id": null}
+{"id": "P084", "error": "none", "company": "fortis", "layer": "passed", "reason": "", "run_id": 175, "claim_id": null}
+{"id": "P105", "error": "none", "company": "fortis", "layer": "passed", "reason": "", "run_id": 175, "claim_id": null}
+{"id": "P114", "error": "wrong_basis", "company": "fortis", "layer": "passed", "reason": "", "run_id": 175, "claim_id": null}
+{"id": "P122", "error": "none", "company": "fortis", "layer": "passed", "reason": "", "run_id": 175, "claim_id": null}
+{"id": "P132", "error": "none", "company": "fortis", "layer": "passed", "reason": "", "run_id": 175, "claim_id": null}
+{"id": "P153", "error": "none", "company": "fortis", "layer": "passed", "reason": "", "run_id": 175, "claim_id": null}
+{"id": "P158", "error": "none", "company": "fortis", "layer": "passed", "reason": "", "run_id": 175, "claim_id": null}
+{"id": "P003", "error": "unit_scale", "company": "tmpv", "layer": "passed", "reason": "", "run_id": 176, "claim_id": null}
+{"id": "P014", "error": "none", "company": "tmpv", "layer": "passed", "reason": "", "run_id": 176, "claim_id": null}
+{"id": "P030", "error": "wrong_basis", "company": "tmpv", "layer": "passed", "reason": "", "run_id": 176, "claim_id": null}
+{"id": "P052", "error": "unit_scale", "company": "tmpv", "layer": "passed", "reason": "", "run_id": 176, "claim_id": null}
+{"id": "P057", "error": "wrong_year", "company": "tmpv", "layer": "passed", "reason": "", "run_id": 176, "claim_id": null}
+{"id": "P063", "error": "none", "company": "tmpv", "layer": "passed", "reason": "", "run_id": 176, "claim_id": null}
+{"id": "P069", "error": "wrong_page", "company": "tmpv", "layer": "citation", "reason": "The quote is not on page 19. Closest text on the page: \"| 73 | Fiat India Automobiles Private Limited | Joint operation | | 74 | Chery Jaguar Land Rover Automotive Company Limited | Joint Venture |\". Copy the words exactly.", "run_id": 176, "claim_id": null}
+{"id": "P072", "error": "wrong_basis", "company": "tmpv", "layer": "passed", "reason": "", "run_id": 176, "claim_id": null}
+{"id": "P086", "error": "wrong_basis", "company": "tmpv", "layer": "passed", "reason": "", "run_id": 176, "claim_id": null}
+{"id": "P089", "error": "wrong_column", "company": "tmpv", "layer": "passed", "reason": "", "run_id": 176, "claim_id": null}
+{"id": "P110", "error": "wrong_column", "company": "tmpv", "layer": "passed", "reason": "", "run_id": 176, "claim_id": null}
+{"id": "P115", "error": "unit_scale", "company": "tmpv", "layer": "passed", "reason": "", "run_id": 176, "claim_id": null}
+{"id": "P157", "error": "none", "company": "tmpv", "layer": "passed", "reason": "", "run_id": 176, "claim_id": null}
+{"id": "P005", "error": "wrong_column", "company": "ultratech", "layer": "passed", "reason": "", "run_id": 177, "claim_id": null}
+{"id": "P038", "error": "unit_scale", "company": "ultratech", "layer": "passed", "reason": "", "run_id": 177, "claim_id": null}
+{"id": "P079", "error": "wrong_basis", "company": "ultratech", "layer": "passed", "reason": "", "run_id": 177, "claim_id": null}
+{"id": "P083", "error": "wrong_page", "company": "ultratech", "layer": "citation", "reason": "The quote is not on page 17. Closest text on the page: \"unaudited year to date figures up to the third quarter of the current financial year which were subject to limited review by us. Our opinion is not modified in respect of this matter.\". Copy the words exactly.", "run_id": 177, "claim_id": null}
+{"id": "P087", "error": "unit_scale", "company": "ultratech", "layer": "passed", "reason": "", "run_id": 177, "claim_id": null}
+{"id": "P090", "error": "wrong_page", "company": "ultratech", "layer": "citation", "reason": "The quote is not on page 8. Closest text on the page: \"d. The consolidated financial results for corresponding quarter ended 31 March 2025 and year-to-date results for the period from 01 April 2024 to 31 March 2025 included in statement were jointly audited by KKC\". Copy the words exactly.", "run_id": 177, "claim_id": null}
+{"id": "P101", "error": "unit_scale", "company": "ultratech", "layer": "passed", "reason": "", "run_id": 177, "claim_id": null}
+{"id": "P112", "error": "none", "company": "ultratech", "layer": "passed", "reason": "", "run_id": 177, "claim_id": null}
+{"id": "P133", "error": "none", "company": "ultratech", "layer": "passed", "reason": "", "run_id": 177, "claim_id": null}
+{"id": "P144", "error": "none", "company": "ultratech", "layer": "passed", "reason": "", "run_id": 177, "claim_id": null}
+{"id": "P155", "error": "none", "company": "ultratech", "layer": "passed", "reason": "", "run_id": 177, "claim_id": null}
+{"id": "P006", "error": "wrong_page", "company": "eicher", "layer": "citation", "reason": "The quote is not on page 12. Closest text on the page: \"limited review by us, as required under the Listing Regulations. For S.R. Batliboi & Co. LLP Chartered Accountants\". Copy the words exactly.", "run_id": 178, "claim_id": null}
+{"id": "P007", "error": "none", "company": "eicher", "layer": "passed", "reason": "", "run_id": 178, "claim_id": null}
+{"id": "P019", "error": "wrong_column", "company": "eicher", "layer": "passed", "reason": "", "run_id": 178, "claim_id": null}
+{"id": "P049", "error": "none", "company": "eicher", "layer": "passed", "reason": "", "run_id": 178, "claim_id": null}
+{"id": "P055", "error": "wrong_page", "company": "eicher", "layer": "citation", "reason": "The quote is not on page 6. Closest text on the page: \"Rs. 1.10 crores, total comprehensive expense of Rs. 1.10 crores, for the quarter ended June 30, 2026. \uf0b7 | five subsidiaries of a joint venture and one joint venture of the Holding Company, whose interim financial results\". Copy the words exactly.", "run_id": 178, "claim_id": null}
+{"id": "P077", "error": "none", "company": "eicher", "layer": "passed", "reason": "", "run_id": 178, "claim_id": null}
+{"id": "P106", "error": "wrong_year", "company": "eicher", "layer": "passed", "reason": "", "run_id": 178, "claim_id": null}
+{"id": "P113", "error": "wrong_year", "company": "eicher", "layer": "passed", "reason": "", "run_id": 178, "claim_id": null}
+{"id": "P116", "error": "off_by_10_percent", "company": "eicher", "layer": "write_claim", "reason": "The value 5502.64 is not in the quote.", "run_id": 178, "claim_id": null}
+{"id": "P124", "error": "none", "company": "eicher", "layer": "passed", "reason": "", "run_id": 178, "claim_id": null}
+{"id": "P128", "error": "none", "company": "eicher", "layer": "passed", "reason": "", "run_id": 178, "claim_id": null}
+{"id": "P138", "error": "none", "company": "eicher", "layer": "passed", "reason": "", "run_id": 178, "claim_id": null}
+{"id": "P008", "error": "wrong_year", "company": "jklakshmi", "layer": "passed", "reason": "", "run_id": 179, "claim_id": null}
+{"id": "P064", "error": "wrong_year", "company": "jklakshmi", "layer": "passed", "reason": "", "run_id": 179, "claim_id": null}
+{"id": "P071", "error": "wrong_year", "company": "jklakshmi", "layer": "passed", "reason": "", "run_id": 179, "claim_id": null}
+{"id": "P091", "error": "none", "company": "jklakshmi", "layer": "passed", "reason": "", "run_id": 179, "claim_id": null}
+{"id": "P131", "error": "none", "company": "jklakshmi", "layer": "passed", "reason": "", "run_id": 179, "claim_id": null}
+{"id": "P140", "error": "none", "company": "jklakshmi", "layer": "passed", "reason": "", "run_id": 179, "claim_id": null}
+{"id": "P142", "error": "none", "company": "jklakshmi", "layer": "passed", "reason": "", "run_id": 179, "claim_id": null}
+{"id": "P009", "error": "wrong_basis", "company": "nuvoco", "layer": "passed", "reason": "", "run_id": 180, "claim_id": null}
+{"id": "P050", "error": "wrong_year", "company": "nuvoco", "layer": "passed", "reason": "", "run_id": 180, "claim_id": null}
+{"id": "P056", "error": "none", "company": "nuvoco", "layer": "passed", "reason": "", "run_id": 180, "claim_id": null}
+{"id": "P058", "error": "wrong_basis", "company": "nuvoco", "layer": "passed", "reason": "", "run_id": 180, "claim_id": null}
+{"id": "P088", "error": "off_by_10_percent", "company": "nuvoco", "layer": "write_claim", "reason": "The value 2961.62 is not in the quote.", "run_id": 180, "claim_id": null}
+{"id": "P094", "error": "unit_scale", "company": "nuvoco", "layer": "passed", "reason": "", "run_id": 180, "claim_id": null}
+{"id": "P103", "error": "wrong_column", "company": "nuvoco", "layer": "passed", "reason": "", "run_id": 180, "claim_id": null}
+{"id": "P117", "error": "wrong_column", "company": "nuvoco", "layer": "passed", "reason": "", "run_id": 180, "claim_id": null}
+{"id": "P134", "error": "none", "company": "nuvoco", "layer": "passed", "reason": "", "run_id": 180, "claim_id": null}
+{"id": "P161", "error": "none", "company": "nuvoco", "layer": "passed", "reason": "", "run_id": 180, "claim_id": null}
+{"id": "P010", "error": "unit_scale", "company": "maxhealth", "layer": "passed", "reason": "", "run_id": 181, "claim_id": null}
+{"id": "P013", "error": "wrong_page", "company": "maxhealth", "layer": "citation", "reason": "The quote is not on page 8. Closest text on the page: \"1. We have reviewed the accompanying statement of Unaudited Standalone Financial Results of Max Healthcare Institute Limited (the \u201cCompany\u201d) for the quarter ended June 30, 2026 (the \u201cStatement\u201d) attached\". Copy the words exactly.", "run_id": 181, "claim_id": null}
+{"id": "P017", "error": "unit_scale", "company": "maxhealth", "layer": "passed", "reason": "", "run_id": 181, "claim_id": null}
+{"id": "P033", "error": "wrong_column", "company": "maxhealth", "layer": "passed", "reason": "", "run_id": 181, "claim_id": null}
+{"id": "P040", "error": "wrong_column", "company": "maxhealth", "layer": "passed", "reason": "", "run_id": 181, "claim_id": null}
+{"id": "P044", "error": "wrong_basis", "company": "maxhealth", "layer": "passed", "reason": "", "run_id": 181, "claim_id": null}
+{"id": "P062", "error": "wrong_page", "company": "maxhealth", "layer": "citation", "reason": "The quote is not on page 8. Closest text on the page: \"1. We have reviewed the accompanying statement of Unaudited Standalone Financial Results of Max Healthcare Institute Limited (the \u201cCompany\u201d) for the quarter ended December 31, 2025 and year to date from April 01, 2025 to December 31, 2025 (the \u201cStatement\u201d) attached herewith, being submitted by the C\". Copy the words exactly.", "run_id": 181, "claim_id": null}
+{"id": "P095", "error": "off_by_10_percent", "company": "maxhealth", "layer": "write_claim", "reason": "The value 37644.0 is not in the quote.", "run_id": 181, "claim_id": null}
+{"id": "P130", "error": "none", "company": "maxhealth", "layer": "passed", "reason": "", "run_id": 181, "claim_id": null}
+{"id": "P145", "error": "none", "company": "maxhealth", "layer": "passed", "reason": "", "run_id": 181, "claim_id": null}
+{"id": "P149", "error": "none", "company": "maxhealth", "layer": "passed", "reason": "", "run_id": 181, "claim_id": null}
+{"id": "P150", "error": "none", "company": "maxhealth", "layer": "passed", "reason": "", "run_id": 181, "claim_id": null}
+{"id": "P159", "error": "none", "company": "maxhealth", "layer": "passed", "reason": "", "run_id": 181, "claim_id": null}
+{"id": "P011", "error": "off_by_10_percent", "company": "kims", "layer": "write_claim", "reason": "The value 119.0 is not in the quote.", "run_id": 182, "claim_id": null}
+{"id": "P016", "error": "wrong_basis", "company": "kims", "layer": "passed", "reason": "", "run_id": 182, "claim_id": null}
+{"id": "P021", "error": "none", "company": "kims", "layer": "passed", "reason": "", "run_id": 182, "claim_id": null}
+{"id": "P045", "error": "unit_scale", "company": "kims", "layer": "passed", "reason": "", "run_id": 182, "claim_id": null}
+{"id": "P046", "error": "off_by_10_percent", "company": "kims", "layer": "write_claim", "reason": "The value 5320.0 is not in the quote.", "run_id": 182, "claim_id": null}
+{"id": "P065", "error": "wrong_basis", "company": "kims", "layer": "passed", "reason": "", "run_id": 182, "claim_id": null}
+{"id": "P076", "error": "wrong_page", "company": "kims", "layer": "citation", "reason": "The quote is not on page 5. Closest text on the page: \"Institute of Medical Sciences Limited (the \u201cCompany\u201d) for the quarter ended December 31, 2025 and year to date from April 01, 2025 to December 31, 2025 (the \u201cStatement\u201d) attached herewith, being\". Copy the words exactly.", "run_id": 182, "claim_id": null}
+{"id": "P108", "error": "unit_scale", "company": "kims", "layer": "passed", "reason": "", "run_id": 182, "claim_id": null}
+{"id": "P123", "error": "none", "company": "kims", "layer": "passed", "reason": "", "run_id": 182, "claim_id": null}
+{"id": "P126", "error": "none", "company": "kims", "layer": "passed", "reason": "", "run_id": 182, "claim_id": null}
+{"id": "P135", "error": "none", "company": "kims", "layer": "passed", "reason": "", "run_id": 182, "claim_id": null}
+{"id": "P139", "error": "none", "company": "kims", "layer": "passed", "reason": "", "run_id": 182, "claim_id": null}
+{"id": "P012", "error": "wrong_column", "company": "tvsmotor", "layer": "passed", "reason": "", "run_id": 183, "claim_id": null}
+{"id": "P020", "error": "wrong_page", "company": "tvsmotor", "layer": "citation", "reason": "The quote is not on page 4. Closest text on the page: \"assurance that we would become aware of all significant matters that might be identified in an audit. Accordingly, we do not express an audit opinion.\". Copy the words exactly.", "run_id": 183, "claim_id": null}
+{"id": "P022", "error": "wrong_year", "company": "tvsmotor", "layer": "passed", "reason": "", "run_id": 183, "claim_id": null}
+{"id": "P041", "error": "wrong_page", "company": "tvsmotor", "layer": "citation", "reason": "The quote is not on page 11. Closest text on the page: \"For Sundaram & Srinivasan Chartered Accountants FRN: 004207S S.Usha Partner Date: 28th October 2026 | Membership Number: 211785 Place: Bengaluru | UDIN: 26211785WVXKPR5676\". Copy the words exactly.", "run_id": 183, "claim_id": null}
+{"id": "P075", "error": "wrong_column", "company": "tvsmotor", "layer": "passed", "reason": "", "run_id": 183, "claim_id": null}
+{"id": "P096", "error": "wrong_column", "company": "tvsmotor", "layer": "passed", "reason": "", "run_id": 183, "claim_id": null}
+{"id": "P102", "error": "off_by_10_percent", "company": "tvsmotor", "layer": "write_claim", "reason": "The value 1163.37 is not in the quote.", "run_id": 183, "claim_id": null}
+{"id": "P104", "error": "wrong_page", "company": "tvsmotor", "layer": "citation", "reason": "The quote is not on page 5. Closest text on the page: \"Sundaram Auto | Year ended 31 March Components Limited | 2025 | V.Sankar Aiyar & Co | Unmodified Opinion | 22nd April 2025\". Copy the words exactly.", "run_id": 183, "claim_id": null}
+{"id": "P111", "error": "wrong_page", "company": "tvsmotor", "layer": "citation", "reason": "The quote is not on page 14. Closest text on the page: \"Offices: Chennai - Mumbai - Bangalore - Madurai Telephone | 2498 | 8463 4210 | 6952 E-Mail: sundaramandsrinivasan1948@gmail.com\". Copy the words exactly.", "run_id": 183, "claim_id": null}
+{"id": "P137", "error": "none", "company": "tvsmotor", "layer": "passed", "reason": "", "run_id": 183, "claim_id": null}
+{"id": "P015", "error": "wrong_year", "company": "rainbow", "layer": "passed", "reason": "", "run_id": 184, "claim_id": null}
+{"id": "P024", "error": "unit_scale", "company": "rainbow", "layer": "passed", "reason": "", "run_id": 184, "claim_id": null}
+{"id": "P034", "error": "wrong_page", "company": "rainbow", "layer": "citation", "reason": "The quote is not on page 7. Closest text on the page: \"5. Based on our review conducted and procedures performed as stated in paragraph 3 above, nothing has\". Copy the words exactly.", "run_id": 184, "claim_id": null}
+{"id": "P047", "error": "wrong_column", "company": "rainbow", "layer": "passed", "reason": "", "run_id": 184, "claim_id": null}
+{"id": "P070", "error": "none", "company": "rainbow", "layer": "passed", "reason": "", "run_id": 184, "claim_id": null}
+{"id": "P118", "error": "wrong_page", "company": "rainbow", "layer": "citation", "reason": "The quote is not on page 3. Closest text on the page: \"Independent Auditor's Review Report on the Quarterly Unaudited Standalone Financial Results of the Company Pursuant to the Regulation 33 of the SEBI (Listing Obligations and Disclosure Requirements)\". Copy the words exactly.", "run_id": 184, "claim_id": null}
+{"id": "P121", "error": "none", "company": "rainbow", "layer": "passed", "reason": "", "run_id": 184, "claim_id": null}
+{"id": "P125", "error": "none", "company": "rainbow", "layer": "passed", "reason": "", "run_id": 184, "claim_id": null}
+{"id": "P136", "error": "none", "company": "rainbow", "layer": "passed", "reason": "", "run_id": 184, "claim_id": null}
+{"id": "P141", "error": "none", "company": "rainbow", "layer": "passed", "reason": "", "run_id": 184, "claim_id": null}
+{"id": "P147", "error": "none", "company": "rainbow", "layer": "passed", "reason": "", "run_id": 184, "claim_id": null}
+{"id": "P160", "error": "none", "company": "rainbow", "layer": "passed", "reason": "", "run_id": 184, "claim_id": null}
+{"id": "P018", "error": "off_by_10_percent", "company": "dalmia", "layer": "write_claim", "reason": "The value 355.0 is not in the quote.", "run_id": 185, "claim_id": null}
+{"id": "P027", "error": "wrong_page", "company": "dalmia", "layer": "citation", "reason": "The quote is not on page 11. Closest text on the page: \"7. Sri Subramanya Mines & Minerals Limited 8. Ishita Properties Limited 9. Hemshila Properties Limited 10. Geetee Estates Limited 11. Sri Swaminatha Mines & Minerals Limited 12. Sri Trivikrama Mines & Properties Limited\". Copy the words exactly.", "run_id": 185, "claim_id": null}
+{"id": "P029", "error": "wrong_year", "company": "dalmia", "layer": "passed", "reason": "", "run_id": 185, "claim_id": null}
+{"id": "P031", "error": "unit_scale", "company": "dalmia", "layer": "passed", "reason": "", "run_id": 185, "claim_id": null}
+{"id": "P054", "error": "wrong_column", "company": "dalmia", "layer": "passed", "reason": "", "run_id": 185, "claim_id": null}
+{"id": "P067", "error": "off_by_10_percent", "company": "dalmia", "layer": "write_claim", "reason": "The value 80.0 is not in the quote.", "run_id": 185, "claim_id": null}
+{"id": "P073", "error": "unit_scale", "company": "dalmia", "layer": "passed", "reason": "", "run_id": 185, "claim_id": null}
+{"id": "P081", "error": "off_by_10_percent", "company": "dalmia", "layer": "write_claim", "reason": "The value -373.0 is not in the quote.", "run_id": 185, "claim_id": null}
+{"id": "P099", "error": "wrong_year", "company": "dalmia", "layer": "passed", "reason": "", "run_id": 185, "claim_id": null}
+{"id": "P107", "error": "wrong_basis", "company": "dalmia", "layer": "passed", "reason": "", "run_id": 185, "claim_id": null}
+{"id": "P127", "error": "none", "company": "dalmia", "layer": "passed", "reason": "", "run_id": 185, "claim_id": null}
+{"id": "P129", "error": "none", "company": "dalmia", "layer": "passed", "reason": "", "run_id": 185, "claim_id": null}
+{"id": "P148", "error": "none", "company": "dalmia", "layer": "passed", "reason": "", "run_id": 185, "claim_id": null}
+{"id": "P151", "error": "none", "company": "dalmia", "layer": "passed", "reason": "", "run_id": 185, "claim_id": null}
+{"id": "P156", "error": "none", "company": "dalmia", "layer": "passed", "reason": "", "run_id": 185, "claim_id": null}
+{"id": "P025", "error": "off_by_10_percent", "company": "maruti", "layer": "write_claim", "reason": "The value 548806.0 is not in the quote.", "run_id": 186, "claim_id": null}
+{"id": "P036", "error": "wrong_year", "company": "maruti", "layer": "passed", "reason": "", "run_id": 186, "claim_id": null}
+{"id": "P059", "error": "unit_scale", "company": "maruti", "layer": "passed", "reason": "", "run_id": 186, "claim_id": null}
+{"id": "P061", "error": "wrong_column", "company": "maruti", "layer": "passed", "reason": "", "run_id": 186, "claim_id": null}
+{"id": "P068", "error": "wrong_column", "company": "maruti", "layer": "passed", "reason": "", "run_id": 186, "claim_id": null}
+{"id": "P093", "error": "wrong_basis", "company": "maruti", "layer": "passed", "reason": "", "run_id": 186, "claim_id": null}
+{"id": "P098", "error": "none", "company": "maruti", "layer": "passed", "reason": "", "run_id": 186, "claim_id": null}
+{"id": "P120", "error": "none", "company": "maruti", "layer": "passed", "reason": "", "run_id": 186, "claim_id": null}
+{"id": "P143", "error": "none", "company": "maruti", "layer": "passed", "reason": "", "run_id": 186, "claim_id": null}
+{"id": "P146", "error": "none", "company": "maruti", "layer": "passed", "reason": "", "run_id": 186, "claim_id": null}
+{"id": "P154", "error": "none", "company": "maruti", "layer": "passed", "reason": "", "run_id": 186, "claim_id": null}
+{"id": "P037", "error": "wrong_basis", "company": "medanta", "layer": "passed", "reason": "", "run_id": 187, "claim_id": null}
+{"id": "P042", "error": "none", "company": "medanta", "layer": "passed", "reason": "", "run_id": 187, "claim_id": null}
+{"id": "P109", "error": "off_by_10_percent", "company": "medanta", "layer": "write_claim", "reason": "The value 9708.51 is not in the quote.", "run_id": 187, "claim_id": null}
+{"id": "P152", "error": "none", "company": "medanta", "layer": "passed", "reason": "", "run_id": 187, "claim_id": null}
+{"id": "P053", "error": "off_by_10_percent", "company": "jkcement", "layer": "write_claim", "reason": "The value 3360.08 is not in the quote.", "run_id": 188, "claim_id": null}
+{"id": "P100", "error": "wrong_basis", "company": "jkcement", "layer": "passed", "reason": "", "run_id": 188, "claim_id": null}
