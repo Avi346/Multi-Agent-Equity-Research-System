@@ -221,12 +221,35 @@ def lane_summary(lane: str) -> str:
             f"{counts['provider_error']} waiting to retry, {counts['new']} not started; {seconds / 3600:.1f} h so far")
 
 
+def unfinished_jobs(lane: str) -> int:
+    events = read_jsonl(ledger_path(lane))
+    count = 0
+    for job in load_jobs(lane):
+        if job_state(events, job["id"])["outcome"] in ["new", "provider_error"]:
+            count += 1
+    return count
+
+
 def run_chain(lanes: list[str]) -> None:
-    # lanes one after another; the second pass picks up jobs left waiting when a sitting's tries ran out
-    for sitting in range(2):
+    # lanes one after another, pass after pass, until every job is done or failed for a reason that is
+    # not the provider's; a busy provider is never a reason to stop, as its limits refill on a rolling window
+    sitting = 0
+    while True:
+        sitting += 1
         for lane in lanes:
-            run_lane(lane)
-            print(f"{db.now_text()} pass {sitting + 1}: {lane_summary(lane)}", flush=True)
+            try:
+                run_lane(lane)
+            # anything that stops a lane outside a job (a locked database at its start) waits and goes on
+            except Exception as error:  # noqa: BLE001
+                print(f"{db.now_text()} {lane} stopped: {type(error).__name__}: {error}", flush=True)
+                time.sleep(WAIT_SECONDS)
+            print(f"{db.now_text()} pass {sitting}: {lane_summary(lane)}", flush=True)
+        left = 0
+        for lane in lanes:
+            left += unfinished_jobs(lane)
+        if left == 0:
+            return
+        time.sleep(WAIT_SECONDS)
 
 
 USAGE = "usage: python -m eval.run_eval status | run <lane> | chain <lane>,<lane>,..., lanes: " + ", ".join(LANES)

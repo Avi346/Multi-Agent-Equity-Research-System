@@ -165,14 +165,27 @@ def test_only_the_lead_is_run_again_when_only_the_lead_failed(lane_dir, monkeypa
     assert len(leads) == 2 * (run_eval.MAX_ATTEMPTS - 1)
 
 
-def test_a_chain_runs_its_lanes_in_order_and_then_once_more(lane_dir, monkeypatch):
+def test_a_chain_goes_on_until_no_job_is_left_and_survives_a_crashed_lane(lane_dir, monkeypatch):
+    monkeypatch.setattr(run_eval, "load_jobs", two_jobs)
     ran = []
 
     def fake_lane(lane):
         ran.append(lane)
+        if len(ran) == 1:
+            raise RuntimeError("database is locked")
+        # each lane finishes one more job per pass, so the chain needs a few passes
+        events = run_eval.read_jsonl(run_eval.ledger_path(lane))
+        for job in two_jobs(lane):
+            if run_eval.job_state(events, job["id"])["outcome"] == "new":
+                with run_eval.ledger_path(lane).open("a", encoding="utf-8") as ledger:
+                    ledger.write(json.dumps({"job": job["id"], "outcome": "done", "next": None, "run_id": 1,
+                                             "seconds": 1.0}) + "\n")
+                break
         return []
     monkeypatch.setattr(run_eval, "run_lane", fake_lane)
+    run_eval.RESULTS_DIR.mkdir()
 
     run_eval.run_chain(["rag", "closed"])
 
-    assert ran == ["rag", "closed", "rag", "closed"]
+    assert ran == ["rag", "closed", "rag", "closed", "rag", "closed"]
+    assert run_eval.unfinished_jobs("rag") == 0 and run_eval.unfinished_jobs("closed") == 0
