@@ -17,6 +17,9 @@ dev = [
     "pytest",
     "ruff",
 ]
+eval = [
+    "matplotlib>=3.11.2",
+]
 rag = [
     "sentence-transformers>=6.3.0",
 ]

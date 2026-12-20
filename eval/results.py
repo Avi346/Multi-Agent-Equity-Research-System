@@ -508,7 +508,7 @@ def freeform_section(gold: list[dict], finished: dict, rows: list[dict], marks: 
     if not not_run_text:
         not_run_text = "none"
     return ["## 4a. Free-form", "", f"Run: {', '.join(ran)}; not run: {not_run_text}.", "",
-            f"- key facts present (author-checked): {share_text(present, marked)}; {waiting} facts waiting for review",
+            f"- key facts present (reviewed by hand): {share_text(present, marked)}; {waiting} facts waiting for review",
             (f"- unsupported numbers: {first_draft} in first drafts, {removed} left after the rewrite and removed by "
             "code, so none reach a report"),
             "- \"not disclosed\" accuracy (FF09, FF10): in the key facts above when they ran"]
