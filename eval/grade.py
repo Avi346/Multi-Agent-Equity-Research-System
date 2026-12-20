@@ -337,7 +337,8 @@ def answer_accuracy(question: dict, expected: dict, lead: dict) -> dict:
 def claim_dict(claim: Claim) -> dict:
     return {"id": claim.id, "company": claim.company, "period": claim.period, "kind": claim.kind,
             "value": claim.value, "unit": claim.unit, "precision": claim.precision,
-            "metric_label": claim.metric_label, "statement": claim.statement, "status": claim.status}
+            "metric_label": claim.metric_label, "statement": claim.statement, "status": claim.status,
+            "round": claim.round}
 
 
 def load_run(run_id: int) -> dict:

@@ -102,7 +102,7 @@ def test_make_results_end_to_end(monkeypatch):
         return runs[run_id]
 
     monkeypatch.setattr(grade, "finished_jobs", fake_finished)
-    text = results.make_results(load=fake_load)
+    text = results.make_results(load=fake_load, more=False)
     assert "| Ours | 27 | 0 | B05 |" in text
     assert "| Single agent | 28 | 0 | none |" in text
     assert "| 5 | 100% (100 to 100), n=4 | 0% (0 to 0), n=4 | +100 points (+100 to +100), n=4 |" in text
@@ -116,3 +116,92 @@ def test_job_without_run_id_is_an_empty_answer():
         raise AssertionError("must not load")
     record = results.job_record({"run_id": None, "outcome": "failed", "time": ""}, no_load)
     assert record == {"claims": [], "disputed": [], "lead": {}}
+
+
+def test_route_matches():
+    expected = {"route": "INVESTIGATE", "question_type": "free-form", "companies": ["maxhealth"],
+                "periods": ["FY27Q1"], "stopped": True}
+    routing = {"route": "INVESTIGATE", "question_type": "free-form", "companies": ["maxhealth"], "periods": ["FY27Q1"],
+               "problems": ["not in the data: Apollo Hospitals"]}
+    assert results.route_matches(expected, routing)
+    assert not results.route_matches(expected, dict(routing, problems=[]))
+    assert not results.route_matches(expected, None)
+    two = {"route": "STRUCTURED", "question_type": None, "companies": ["maruti", "tvsmotor"], "periods": ["FY26Q4"],
+           "stopped": False}
+    assert results.route_matches(two, {"route": "STRUCTURED", "question_type": None, "companies": ["tvsmotor", "maruti"],
+                                       "periods": ["FY26Q4"], "problems": []})
+    assert not results.route_matches(two, {"route": "STRUCTURED", "question_type": None, "companies": ["maruti"],
+                                           "periods": ["FY26Q4"], "problems": []})
+
+
+def test_router_section_counts_not_run():
+    gold = [{"id": "R01", "expected": {"route": "OUT_OF_SCOPE", "question_type": None, "companies": [], "periods": [],
+                                       "stopped": False}},
+            {"id": "R02", "expected": {"route": "OUT_OF_SCOPE", "question_type": None, "companies": [], "periods": [],
+                                       "stopped": False}}]
+    events = {"R01": {"outcome": "done", "routing": {"route": "OUT_OF_SCOPE", "question_type": None, "companies": [],
+                                                    "periods": [], "problems": []}}}
+    text = "\n".join(results.router_section(gold, events))
+    assert "1 of 2 (1 run)" in text and "| R02 | not run |" in text
+
+
+def test_verifier_section_waits_for_verifier():
+    checks = [{"id": "1", "error": "wrong_year", "layer": "passed"}, {"id": "2", "error": "wrong_page",
+                                                                       "layer": "citation"},
+              {"id": "3", "error": "none", "layer": "passed"}]
+    real = {"wrong": 0, "wrong_caught": 0, "right": 10, "right_rejected": 1, "fixed": 0, "broke": 0, "retried_same": 0}
+    text = "\n".join(results.verifier_section(checks, [], real))
+    assert "waiting for the verifier" in text and "0% of 1 | waiting" in text
+    assert "all wrong-page and off-by-10% claims were stopped" in text
+    leaked = checks + [{"id": "4", "error": "off_by_10_percent", "layer": "passed"}]
+    assert "NOT all stopped" in "\n".join(results.verifier_section(leaked, [], real))
+    text = "\n".join(results.verifier_section(checks, [{"id": "1", "status": "disagreed"},
+                                                        {"id": "3", "status": "verified"}], real))
+    assert "100% of 1 |" in text and "1 of 10 (10%)" in text
+
+
+def test_freeform_draft_and_review(monkeypatch, tmp_path):
+    monkeypatch.setattr(results, "FREEFORM_REVIEW_PATH", tmp_path / "ff.csv")
+    gold = [{"id": "FF01", "not_disclosed": False, "key_facts": [
+                {"text": "provision of about 8 crore", "value": 8, "unit": "INR crores"},
+                {"text": "two oncology programmes", "value": None, "unit": ""}]},
+            {"id": "FF09", "not_disclosed": True, "key_facts": []}]
+    record = {"claims": [{"kind": "numeric", "value": 8.0, "unit": "crore", "precision": 0,
+                          "metric_label": "doubtful debt provision"}], "disputed": [],
+              "lead": {"first_draft_problems": ["2 is not in the findings or the calculations."],
+                       "removed_numbers": []}}
+    finished = {"FF01": {"run_id": 1, "outcome": "done", "time": ""}}
+
+    def fake_load(run_id):
+        return record
+
+    rows = results.freeform_rows(gold, finished, fake_load)
+    assert [row["draft"] for row in rows] == ["yes", ""]
+    results.write_freeform_review(rows)
+    text = (tmp_path / "ff.csv").read_text(encoding="utf-8").splitlines()
+    text[1] = text[1] + "yes"
+    text[2] = text[2] + "no"
+    (tmp_path / "ff.csv").write_text("\n".join(text) + "\n", encoding="utf-8")
+    marks = results.read_freeform_marks()
+    section = "\n".join(results.freeform_section(gold, finished, rows, marks, fake_load))
+    assert "not run: FF09" in section and "1 of 2 (50%)" in section and "1 in first drafts, 0 left" in section
+    results.write_freeform_review(rows)
+    assert results.read_freeform_marks() == marks
+
+
+class FakeRun:
+    def __init__(self, rounds, leads):
+        self.rounds = rounds
+        self.leads = leads
+
+
+def test_supervisor_counts_and_recovered_facts():
+    run = FakeRun([{"round": 1, "decision": "follow_up", "leads_followed": [1, 2]},
+                   {"round": 2, "decision": "finish", "leads_followed": []}], [{"id": 1}, {"id": 2}, {"id": 3}])
+    assert results.supervisor_counts(run) == {"follow_ups": 1, "leads": 3, "followed": 2}
+    question = {"type": "B", "companies": ["acme"], "periods": ["FY27Q1"]}
+    labels = [label("acme", "price", 4495), dict(label("acme", "volume", 7.6), unit="MnT")]
+    early = dict(claim("acme", 4495, "Realisation per tonne"), round=1)
+    late = dict(claim("acme", 7.6, "Sales volume"), round=2, unit="MnT", precision=1)
+    record = {"claims": [early, late], "lead": {}}
+    assert results.recovered_labels(question, labels, record) == 1
