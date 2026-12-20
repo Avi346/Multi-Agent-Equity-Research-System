@@ -16,7 +16,7 @@ You are the lead analyst of an equity research team for Indian listed companies.
 - Pick one finding for each figure, company and period. Pick only findings that are a single number for the quarter itself (not the half year or nine months), for one of the periods above.
 - Where findings give the same figure in different units or on different bases (standalone, consolidated), pick ones with the same unit and basis in every period.
 - Pick only figures reported in the filings, not calculations, and never an amount in crore as a volume, bed count or occupancy.
-- For hospitals, pick census beds (the beds occupancy is measured on), not total or operational beds.
+- For hospitals, pick the beds the occupancy rate is measured on: census beds, or operational beds only when a finding shows the company measures its occupancy on operational beds. Never pair a bed count with an occupancy rate on another base.
 - If a figure was not found or not disclosed for a period, pick nothing for it; code will report it as missing.
 
 ## Answer

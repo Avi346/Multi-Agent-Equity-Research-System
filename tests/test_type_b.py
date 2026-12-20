@@ -204,3 +204,13 @@ def test_a_company_can_override_its_sector_revenue_basis(toolbox, monkeypatch):
     # standalone only, with no fallback to consolidated for the quarter that has no standalone figure
     assert result["revenue_basis"] == "standalone"
     assert (result["pairs"][0]["revenue_from"], result["pairs"][0]["revenue_to"]) == (15000.0, None)
+
+
+def test_motorcycles_count_as_units():
+    from equity_research import compute, config
+
+    formula = config.SECTOR_FORMULAS["autos"]
+    for unit in ["motorcycles", "motorcycle", "vehicle", "unit"]:
+        assert compute.input_problems(formula, {"volume": {"value": 332940.0, "unit": unit}}, "FY27Q1") == []
+    assert compute.input_problems(formula, {"volume": {"value": 1.5, "unit": "mt"}}, "FY27Q1") == [
+        "volume for FY27Q1 is in mt, not a count of units"]

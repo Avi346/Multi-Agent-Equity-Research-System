@@ -11,7 +11,7 @@ from equity_research.tools import compute, without_labels
 PROFIT_METRIC = "net_profit"
 PROFIT_BASIS = "consolidated"
 REVENUE_METRIC = "revenue"
-COUNT_UNITS = ["", "units", "vehicles", "nos", "numbers"]
+COUNT_UNITS = ["", "units", "unit", "vehicles", "vehicle", "motorcycles", "motorcycle", "nos", "numbers"]
 AMBIGUOUS_UNITS = ["mt"]
 
 
