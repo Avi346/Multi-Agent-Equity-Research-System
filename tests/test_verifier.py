@@ -412,3 +412,17 @@ def test_each_page_the_verifier_reads_lists_its_open_questions(toolbox):
     verifier["answers"][2] = {"found": False}
     assert "Questions still open" not in run_tool(verifier, "read_page", {"document_id": 1, "page": 1})
     assert "Questions still open" not in run_tool(toolbox, "read_page", {"document_id": 1, "page": 1})
+
+
+def test_with_reading_closed_the_verifier_can_still_open_a_page_its_search_returned(toolbox):
+    verifier = make_tools("hero", run_id=1, budget=10, role="verifier")
+    verifier["calls_left"] = 5
+    assert "doc 3 page 1" in run_tool(verifier, "search_pages", {"query": "associate gain"})
+    assert run_tool(verifier, "read_page", {"document_id": 3, "page": 1}).startswith("Doc 3, page 1")
+    refused = run_tool(verifier, "read_page", {"document_id": 1, "page": 1})
+    assert refused.startswith("Reading new pages is closed") and "a page your search returned" in refused
+    # the investigator keeps the old rule, so v2 investigations stay as they were run
+    investigator = make_tools("hero", run_id=1, budget=10)
+    investigator["calls_left"] = 5
+    run_tool(investigator, "search_pages", {"query": "associate gain"})
+    assert run_tool(investigator, "read_page", {"document_id": 3, "page": 1}).startswith("Reading new pages is closed")

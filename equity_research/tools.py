@@ -855,7 +855,12 @@ def reopens_a_page(toolbox: dict, name: str, args: dict | None) -> bool:
     # older results get shortened, so an agent must be able to look again at what it is saving from
     if name != "read_page" or not isinstance(args, dict):
         return False
-    return (args.get("document_id"), args.get("page")) in toolbox["pages_read"]
+    where = (args.get("document_id"), args.get("page"))
+    if where in toolbox["pages_read"]:
+        return True
+    # a smaller verifier often finds the right page with its last search; without this it could not open it
+    # and the claim stayed unconfirmed. Only pages its own search returned, so reading stays closed otherwise.
+    return toolbox["role"] == "verifier" and toolbox["seen"].get(where) == "search_pages"
 
 
 def run_tool(toolbox: dict, name: str, args: dict | str) -> str:
@@ -877,9 +882,12 @@ def run_tool(toolbox: dict, name: str, args: dict | str) -> str:
     # refusing a read costs nothing, so a turn of several reads cannot eat the calls kept for claims
     reading_closed = toolbox["calls_left"] <= toolbox["writing_reserve"]
     if name in READING_TOOLS and reading_closed and not reopens_a_page(toolbox, name, args):
+        also = ""
+        if toolbox["role"] == "verifier":
+            also = " or a page your search returned"
         return (f"Reading new pages is closed: the rest of the budget is for saving {saved}. You can still open "
-                f"a page you already read with read_page ({pages_read_text(toolbox)}). Use {save_tool}, then call "
-                f"finish.\n(tool calls left: {toolbox['calls_left']})")
+                f"a page you already read with read_page ({pages_read_text(toolbox)}){also}. Use {save_tool}, "
+                f"then call finish.\n(tool calls left: {toolbox['calls_left']})")
     if name != "finish" and not out_of_budget:
         toolbox["calls_left"] -= 1
     if name not in TOOLS or name not in toolbox["allowed"]:

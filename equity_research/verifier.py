@@ -9,7 +9,9 @@ from equity_research.db import Claim, XbrlFact
 from equity_research.tools import close_retried, make_tools, squash, without_labels
 
 VERIFIER_SKILLS = ["reading_results_tables", "units_and_periods", "standalone_vs_consolidated"]
-BASE_CALLS = 4
+# v2: 4 was enough for Kimi, but the smaller verifier spends two calls on the document list and a cover page
+# before it searches, then found reading closed (13 of 36 verifier runs)
+BASE_CALLS = 6
 CALLS_PER_QUESTION = 3
 ONE_CRORE = 10_000_000
 MONEY_WORDS = ["rs", "inr", "rupee", "rupees"]
