@@ -269,3 +269,11 @@ def test_negative_precision_prints_whole_number():
     assert report.number_text(500.0, -2) == "500"
     assert report.number_text(12345.0, -2) == "12,300"
     assert report.number_text(14687.43, 2) == "14,687.43"
+
+
+def test_the_lead_sees_each_findings_quote():
+    claim = Claim(id=7, run_id=1, company="indiacem", kind="numeric", statement="Exceptional items were 6.01 crore",
+                  metric_label="exceptional items", period="FY26Q2", basis="consolidated", value=6.01, unit="crore",
+                  quote="| 6 | Exceptional Items-Expense/(Income) | - | 25.28 | 6.01 |")
+    text = lead.findings_text([claim])
+    assert '[quote: "| 6 | Exceptional Items-Expense/(Income) | - | 25.28 | 6.01 |"]' in text

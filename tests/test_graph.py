@@ -116,12 +116,26 @@ def test_the_supervisor_gets_one_retry_with_the_reasons(toolbox, project_dir, mo
     assert "The budgets add up to 58, but they must add up to 20." in seen[1][-1]["content"]
 
 
-def test_a_plan_rejected_twice_stops_the_run(toolbox, project_dir, monkeypatch):
+def test_a_plan_rejected_three_times_stops_the_run(toolbox, project_dir, monkeypatch):
+    calls = []
+
     def not_a_plan(*args, **kwargs):
+        calls.append(1)
         return {"content": "I would look at revenue."}
     monkeypatch.setattr(llm, "call_llm", not_a_plan)
     with pytest.raises(ValueError, match="supervisor plan rejected"):
         supervisor_plan("How did revenue change?", ["hero", "tvsmotor"], ["FY27Q2"], 20, run_id=1)
+    assert len(calls) == 3
+
+
+def test_a_third_plan_attempt_can_still_start_the_run(toolbox, project_dir, monkeypatch):
+    replies = [{"content": ""}, {"content": "I would look at revenue."}, {"content": json.dumps(good_plan())}]
+
+    def fake_call_llm(provider, model, messages, **kwargs):
+        return replies.pop(0)
+    monkeypatch.setattr(llm, "call_llm", fake_call_llm)
+    plan = supervisor_plan("How did revenue change?", ["hero", "tvsmotor"], ["FY27Q2"], 20, run_id=1)
+    assert plan == good_plan()
 
 
 def test_an_unknown_company_stops_the_run_before_any_llm_call(toolbox, project_dir, monkeypatch):

@@ -17,7 +17,7 @@ You are the lead analyst of an equity research team for Indian listed companies.
 - Pick only findings that are amounts in crore, for one of the periods above, on the company's net profit basis.
 - Pick each item once. If two findings show the same item (for example the exceptional items line and the note that explains it), pick the one that gives the item's amount.
 - If the findings give both an exceptional items total and the items inside it, pick the items, not the total.
-- effect is "gain" if the item raised profit and "loss" if it lowered it.
+- effect is "gain" if the item raised profit and "loss" if it lowered it. Read the line's heading in the quote: in a line headed "Expense/(Income)" a plain number is an expense (loss) and a number in brackets is income (gain); in "Income/(Expense)" it is the other way round.
 - If no one-off was found for a company, pick nothing for it.
 
 ## Answer

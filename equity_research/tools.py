@@ -40,7 +40,8 @@ def make_tools(company: str, run_id: int, budget: int, role: str = "investigator
     # the last third of the budget is kept for saving claims (or answers)
     return {"company": company, "run_id": run_id, "role": role, "round": round_number,
             "allowed": TOOLS_BY_ROLE[role], "calls_left": budget, "writing_reserve": math.ceil(budget / 3),
-            "free_turns": 0, "finished": False, "closing": False, "summary": "", "seen": {}, "index": None, "index_pages": [],
+            "free_turns": 0, "finished": False, "finish_refused": False, "closing": False, "summary": "", "seen": {},
+            "index": None, "index_pages": [],
             "calculations": [], "error": "", "pages_read": [], "questions": {}, "answers": {},
             "retry_ids": [], "revised": {}, "kept": []}
 
@@ -98,7 +99,15 @@ def read_page(toolbox: dict, document_id: int, page: int) -> str:
         text = row.text
     if len(text) > READ_CHARS:
         text = text[:READ_CHARS] + "\n[page cut short]"
-    return f"Doc {document_id}, page {page}:\n{text}"
+    reminder = ""
+    # in v1 and on dev, verifiers read a page holding several answers, saved one and wandered off
+    if toolbox["role"] == "verifier" and unanswered_questions(toolbox):
+        numbers = []
+        for number in unanswered_questions(toolbox):
+            numbers.append(str(number))
+        reminder = (f"\n\nQuestions still open: {', '.join(numbers)}. Answer every one this page shows now, "
+                    "before reading anything else.")
+    return f"Doc {document_id}, page {page}:\n{text}{reminder}"
 
 
 def load_index(toolbox: dict) -> None:
@@ -145,9 +154,29 @@ def search_pages(toolbox: dict, query: str, doc_type: str | None = None, period:
                      f"{snippet(page['text'], query)}")
         if len(lines) == SEARCH_RESULTS:
             break
+    if not lines and period and not period_has_documents(toolbox, period):
+        return no_documents_for_period(period)
     if not lines:
         return "No pages matched."
     return "\n".join(lines)
+
+
+def period_has_documents(toolbox: dict, period: str) -> bool:
+    for page in toolbox["index_pages"]:
+        if page["period"] == period:
+            return True
+    return False
+
+
+def no_documents_for_period(period: str) -> str:
+    # the filings start at FY26Q3, so an older quarter only appears as the "same quarter last year"
+    # column of the results a year later; searching with its own period finds nothing
+    match = re.fullmatch(r"FY(\d{2})(Q[1-4])", period)
+    if match is None:
+        return f"No pages matched: no document is for {period}."
+    later = f"FY{int(match.group(1)) + 1:02d}{match.group(2)}"
+    return (f"No pages matched: no document is for {period}. Its figures are in the results for {later}, in the "
+            f"column for the same quarter last year. Search with period {later} and read that column.")
 
 
 def company_fy_end(company: str) -> str:
@@ -323,16 +352,41 @@ def check_citation(session, toolbox: dict, fields: dict) -> str:
                                            Page.page_number == fields["page"])).first()
     if page is None:
         return f"Document {fields['document_id']} has no page {fields['page']}."
+    page_text = page.tables_md
+    if not page_text:
+        page_text = page.text
+    # only a hint for the retry: the quote is still checked against the page like any other
+    rows = lines_with_value(page_text, fields.get("value"))
+    row_hint = ""
+    if rows:
+        row_hint = " Lines on this page with that value: " + " / ".join(rows) + " Copy one of them exactly."
     if len(fields["quote"].split()) < QUOTE_MIN_WORDS:
-        return f"The quote is too short. Copy at least {QUOTE_MIN_WORDS} words from the page."
+        return f"The quote is too short. Copy at least {QUOTE_MIN_WORDS} words from the page.{row_hint}"
     if not quote_on_page(fields["quote"], [page.text, page.tables_md]):
-        page_text = page.tables_md
-        if not page_text:
-            page_text = page.text
+        if row_hint:
+            return f"The quote is not on page {fields['page']}.{row_hint}"
         hint = closest_passage(fields["quote"], page_text)
         return (f"The quote is not on page {fields['page']}. Closest text on the page: \"{hint}\". "
                 "Copy the words exactly.")
     return ""
+
+
+def lines_with_value(text: str, value) -> list[str]:
+    # a model that paraphrases a table row keeps failing on the same quote; showing it the row that holds
+    # its own value lets it copy the row. At most three lines, so a common number cannot flood the reply.
+    try:
+        wanted = abs(float(value))
+    except (TypeError, ValueError):
+        return []
+    rows = []
+    for line in text.splitlines():
+        for written in re.findall(r"\d[\d,]*(?:\.\d+)?", line):
+            if float(written.replace(",", "")) == wanted:
+                rows.append(" ".join(line.split())[:300])
+                break
+        if len(rows) == 3:
+            break
+    return rows
 
 
 def unsupported_statement_numbers(statement: str, quote: str, value: float | None) -> list[str]:
@@ -442,7 +496,25 @@ def write_claim(toolbox: dict, kind: str, statement: str, metric_label: str, per
     claim, reason = checked_claim(toolbox, kind, statement, metric_label, period, basis, fields)
     if claim is None:
         return f"Rejected: {reason}"
+    earlier = same_figure_saved(claim)
+    if earlier is not None:
+        return f"Not saved: this figure is already claim {earlier} (same period, basis, value and page)."
     return f"Claim {save_claim(claim)} saved, waiting for verification."
+
+
+def same_figure_saved(claim: Claim) -> int | None:
+    # a later round often saves the same figure again under a new label; each copy becomes another
+    # question for the verifier, which then runs out of calls before the questions that matter
+    if claim.kind != "numeric":
+        return None
+    with db.get_session() as session:
+        earlier = session.exec(select(Claim).where(
+            Claim.run_id == claim.run_id, Claim.company == claim.company, Claim.kind == "numeric",
+            Claim.period == claim.period, Claim.basis == claim.basis, Claim.value == claim.value,
+            Claim.document_id == claim.document_id, Claim.page == claim.page)).first()
+    if earlier is None:
+        return None
+    return earlier.id
 
 
 USABLE_CLAIM_STATUSES = ["pending", "verified"]
@@ -718,11 +790,31 @@ def without_labels(text: str) -> str:
     return re.sub(r"\b(19|20)\d{2}\b", " ", text)
 
 
+def unanswered_questions(toolbox: dict) -> list[int]:
+    numbers = []
+    for number in sorted(toolbox["questions"]):
+        if number not in toolbox["answers"]:
+            numbers.append(number)
+    return numbers
+
+
 def finish(toolbox: dict, summary: str) -> str:
     # figures belong in claims, so the summary may only point to them ("claim 3") and name periods;
     # the verifier's summary is never used, so it has no such rule
     if toolbox["role"] != "verifier" and re.search(r"\d", without_labels(summary)):
         return "Not finished: keep numbers out of the summary and refer to claims instead, like 'see claim 3'."
+    # in v1 verifiers often finished with questions left open, so a value they had read was never recorded;
+    # refused once, so an agent that keeps calling finish still ends
+    open_questions = []
+    if toolbox["role"] == "verifier":
+        open_questions = unanswered_questions(toolbox)
+    if open_questions and not toolbox["finish_refused"]:
+        toolbox["finish_refused"] = True
+        numbers = []
+        for number in open_questions:
+            numbers.append(str(number))
+        return (f"Not finished: questions {', '.join(numbers)} have no answer. Answer each one with answer, using "
+                "found false if you did not find it, then call finish.")
     toolbox["finished"] = True
     toolbox["summary"] = summary
     return "Investigation finished."
@@ -769,8 +861,10 @@ def reopens_a_page(toolbox: dict, name: str, args: dict | None) -> bool:
 def run_tool(toolbox: dict, name: str, args: dict | str) -> str:
     if toolbox["finished"]:
         return "The investigation is finished. No more tool calls."
-    # finish is free, so an agent that ran out of budget can still end with a summary
-    if toolbox["calls_left"] <= 0 and name != "finish":
+    # finish is free, so an agent that ran out of budget can still end with a summary; the verifier can
+    # also still record answers for pages it has already read
+    out_of_budget = toolbox["calls_left"] <= 0
+    if out_of_budget and name not in ("finish", "answer"):
         return "Budget used up. No more tool calls. Call finish now."
     if isinstance(args, str):
         try:
@@ -786,7 +880,7 @@ def run_tool(toolbox: dict, name: str, args: dict | str) -> str:
         return (f"Reading new pages is closed: the rest of the budget is for saving {saved}. You can still open "
                 f"a page you already read with read_page ({pages_read_text(toolbox)}). Use {save_tool}, then call "
                 f"finish.\n(tool calls left: {toolbox['calls_left']})")
-    if name != "finish":
+    if name != "finish" and not out_of_budget:
         toolbox["calls_left"] -= 1
     if name not in TOOLS or name not in toolbox["allowed"]:
         result = f"Unknown tool {name}."

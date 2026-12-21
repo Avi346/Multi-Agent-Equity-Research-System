@@ -43,8 +43,32 @@ def test_a_good_claim_is_normalised_and_saved(toolbox):
 def test_a_quote_that_is_not_on_the_page_is_rejected(toolbox):
     result = run_tool(toolbox, "write_claim", numeric_claim(quote="Revenue from sales grew strongly 14,687.43"))
     assert "not on page 1" in result
+    assert "Lines on this page with that value: Revenue from operations 14,687.43 12,500.10" in result
+    assert saved_claims() == []
+
+
+def test_a_short_quote_is_shown_the_row_with_its_value(toolbox):
+    result = run_tool(toolbox, "write_claim", numeric_claim(quote="14,687.43"))
+    assert "too short" in result and "Revenue from operations 14,687.43 12,500.10" in result
+
+
+def test_a_negative_value_finds_its_bracketed_row(toolbox):
+    result = run_tool(toolbox, "write_claim", numeric_claim(quote="Net profit was 1,203.50 crore", value=-1203.50))
+    assert "Net profit for the period (1,203.50) 980.00" in result
+
+
+def test_without_a_row_for_the_value_the_closest_text_is_shown(toolbox):
+    result = run_tool(toolbox, "write_claim", numeric_claim(quote="Revenue from sales grew strongly 14,000.00",
+                                                           value=14000.0))
     assert 'Closest text on the page: "Revenue from operations 14,687.43 12,500.10' in result
     assert saved_claims() == []
+
+
+def test_a_search_for_a_quarter_with_no_documents_points_a_year_later(toolbox):
+    result = run_tool(toolbox, "search_pages", {"query": "net profit", "period": "FY26Q2"})
+    assert "no document is for FY26Q2" in result and "Search with period FY27Q2" in result
+    result = run_tool(toolbox, "search_pages", {"query": "nothing like this", "period": "FY27Q2"})
+    assert result.startswith("No pages matched.")
 
 
 def test_a_value_that_is_not_in_its_quote_is_rejected(toolbox):
@@ -254,3 +278,11 @@ def test_the_hint_shows_the_whole_table_row():
     hint = closest_passage("Profit after tax 1,320.98", page)
     assert hint == "| 9 Profit after tax (7-8) | 1,860.55 | 1,417.93 | 1,320.98 | 3,278.48 |"
     assert closest_passage("anything", "") == ""
+
+
+def test_the_same_figure_is_not_saved_twice(toolbox):
+    assert "Claim 1 saved" in run_tool(toolbox, "write_claim", numeric_claim())
+    result = run_tool(toolbox, "write_claim", numeric_claim(metric_label="revenue from operations (consolidated view)"))
+    assert "already claim 1" in result
+    assert "Claim 2 saved" in run_tool(toolbox, "write_claim", numeric_claim(period="FY27Q1"))
+    assert len(saved_claims()) == 2

@@ -16,6 +16,7 @@ from equity_research.tools import (
     make_tools,
     pages_read_text,
     run_tool,
+    unanswered_questions,
     without_labels,
 )
 
@@ -38,6 +39,8 @@ MIN_COMPANY_BUDGET = 5
 # a task needs at least one read and one claim, and a third of the budget is kept for claims
 CALLS_PER_TASK = 3
 PLAN_ATTEMPTS = 2
+# v1 lost a whole run (A05) when the first plan failed twice; a run cannot start without it
+FIRST_PLAN_ATTEMPTS = 3
 SAVING_TOOLS = ["write_claim", "answer", "revise_claim", "recompute_claim", "keep_claim"]
 # the retry budget is set by code, like the verifier's: enough to read two pages and decide, per claim
 RETRY_BASE_CALLS = 2
@@ -303,8 +306,13 @@ def after_llm(state: InvestigatorState) -> str:
 
 
 def closing_step(state: InvestigatorState) -> dict:
-    state["toolbox"]["closing"] = True
-    message = {"role": "user", "content": "Stop working now and call finish with your summary."}
+    toolbox = state["toolbox"]
+    toolbox["closing"] = True
+    text = "Stop working now and call finish with your summary."
+    if toolbox["role"] == "verifier" and unanswered_questions(toolbox):
+        text = ("Stop reading now. In this last turn, call answer for every question that has no answer yet "
+                "(found false if you did not find it), then call finish.")
+    message = {"role": "user", "content": text}
     return {"messages": state["messages"] + [message], "trace": state["trace"] + [{"step": "closing"}]}
 
 
@@ -576,7 +584,7 @@ def supervisor_plan(question: str, companies: list[str], periods: list[str], tot
     messages = [{"role": "system", "content": supervisor_prompt(question, available, periods, total_budget,
                                                                 question_type)},
                 {"role": "user", "content": "Write the plan."}]
-    for attempt in range(PLAN_ATTEMPTS):
+    for attempt in range(FIRST_PLAN_ATTEMPTS):
         reply = llm.call_llm(provider, model, messages, run_id=str(run_id), agent="supervisor")
         plan = parse_plan(reply["content"])
         errors = validate_plan(plan, available, total_budget)

@@ -41,8 +41,13 @@ def findings_text(claims: list[Claim]) -> str:
         basis = claim.basis
         if not basis:
             basis = "basis not given"
+        # the quote shows the line's heading ("Expense/(Income)"), which the statement alone may not,
+        # and without it the lead has to guess whether an item raised or lowered profit
+        quote = ""
+        if claim.quote:
+            quote = f' [quote: "{" ".join(claim.quote.split())[:200]}"]'
         lines.append(f"- claim {claim.id} ({claim.company}, {claim.period}, {basis}): {claim.statement} "
-                     f"-> {value_text(claim)}")
+                     f"-> {value_text(claim)}{quote}")
     if not lines:
         return "- none"
     return "\n".join(lines)

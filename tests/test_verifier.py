@@ -3,10 +3,11 @@ import re
 
 import httpx
 import openai
+import pytest
 from sqlmodel import select
 
 from equity_research import config, db, llm
-from equity_research.agents import notes_so_far
+from equity_research.agents import closing_step, notes_so_far
 from equity_research.db import Claim, XbrlFact
 from equity_research.tools import make_tools, run_tool
 from equity_research.verifier import (
@@ -167,6 +168,49 @@ def test_a_bare_lakh_answer_is_read_as_the_count_it_sits_beside():
     assert compare(number_claim(12.5, unit="crore"), found(12.5, unit="crore"))[0] == "verified"
 
 
+SAME_UNIT_WRITTEN_TWO_WAYS = [
+    # (claim value, claim unit, claim precision, found value, found unit), all from v1 runs
+    (5098.0, "Rs/t", 0, 5098.0, "Rs per tonne"),
+    (35.98, "Lakh Tons", 2, 35.98, "Lac Tonnes"),
+    (31.58, "million tonnes", 2, 31.58, "MnT"),
+    (6632.4, "INR Crs", 1, 6632.42, "crore"),
+    (0.0202, "crore", 4, 201891.0, "INR"),
+    (66687.0, "INR per occupied bed day", 0, 66687.0, "INR"),
+    (81668.0, "patients", 0, 81668.0, "count"),
+    (60214.0, "patients", 0, 60214.0, "volumes"),
+    (3115.0, "beds", 0, 3115.0, "count"),
+    (173064.0, "bed days", 0, 173064.0, "days"),
+    (1100928.0, "OPD encounters", 0, 1100928.0, "volumes"),
+    (1560.0, "Nos. in Q/E '000", 0, 1560.0, "thousand units"),
+    (368.0, "kilometres", 0, 368.0, "Kms"),
+]
+
+
+@pytest.mark.parametrize("value, unit, precision, found_value, found_unit", SAME_UNIT_WRITTEN_TWO_WAYS)
+def test_the_same_unit_written_two_ways_is_one_unit(value, unit, precision, found_value, found_unit):
+    claim = number_claim(value, unit=unit, precision=precision)
+    assert compare(claim, found(found_value, unit=found_unit, precision=precision))[0] == "verified"
+
+
+def test_units_that_really_differ_stay_apart():
+    assert compare(number_claim(8.0, unit="%", precision=0), found(8.0, unit="crore"))[0] == "unconfirmed"
+    assert compare(number_claim(731010.0, unit="patients", precision=0),
+                   found(731010.0, unit="visits", precision=0))[0] == "unconfirmed"
+    assert compare(number_claim(5098.0, unit="Rs/t", precision=0),
+                   found(5098.0, unit="MnT", precision=0))[0] == "unconfirmed"
+    assert compare(number_claim(62.6, unit="%", precision=1),
+                   found(62.6, unit="beds", precision=1))[0] == "unconfirmed"
+
+
+def test_a_loose_unit_family_still_needs_the_same_number():
+    assert compare(number_claim(5042.0, unit="Rs/t", precision=0),
+                   found(5084.0, unit="Rs per tonne", precision=0))[0] == "disagreed"
+    assert compare(number_claim(7.1, unit="million tons", precision=1),
+                   found(6.9, unit="MnT", precision=1))[0] == "disagreed"
+    assert compare(number_claim(81668.0, unit="patients", precision=0),
+                   found(72493.0, unit="count", precision=0))[0] == "disagreed"
+
+
 def test_compare_missing_and_not_disclosed_answers():
     not_disclosed = Claim(run_id=1, company="hero", kind="not_disclosed", statement="")
     assert compare(not_disclosed, {"found": False})[0] == "verified"
@@ -322,3 +366,49 @@ def test_the_verifier_cannot_read_xbrl(toolbox):
     verifier = make_tools("hero", run_id=1, budget=10, role="verifier")
     xbrl = {"metric": "revenue", "period": "FY27Q2", "basis": "standalone"}
     assert run_tool(verifier, "get_xbrl_fact", xbrl).startswith("Unknown tool")
+
+
+def test_the_verifier_cannot_finish_with_questions_left_open_more_than_once(toolbox):
+    verifier = make_tools("hero", run_id=1, budget=10, role="verifier")
+    verifier["questions"] = {1: "figure", 2: "figure"}
+    verifier["answers"][1] = {"found": False}
+    result = run_tool(verifier, "finish", {"summary": "done"})
+    assert "questions 2 have no answer" in result and not verifier["finished"]
+    assert run_tool(verifier, "finish", {"summary": "done"}).startswith("Investigation finished.")
+
+
+def test_a_verifier_with_every_question_answered_finishes_at_once(toolbox):
+    verifier = make_tools("hero", run_id=1, budget=10, role="verifier")
+    verifier["questions"] = {1: "figure"}
+    verifier["answers"][1] = {"found": False}
+    assert run_tool(verifier, "finish", {"summary": "done"}).startswith("Investigation finished.")
+
+
+def test_answers_are_still_taken_after_the_budget_is_used_up(toolbox):
+    verifier = make_tools("hero", run_id=1, budget=1, role="verifier")
+    verifier["questions"] = {1: "figure", 2: "figure"}
+    run_tool(verifier, "answer", {"question": 1, "found": False})
+    assert verifier["calls_left"] == 0
+    assert "saved: not found" in run_tool(verifier, "answer", {"question": 2, "found": False})
+    assert verifier["calls_left"] == 0
+    assert "Budget used up" in run_tool(verifier, "read_page", {"document_id": 1, "page": 1})
+
+
+def test_the_verifiers_closing_turn_asks_for_the_open_answers(toolbox):
+    verifier = make_tools("hero", run_id=1, budget=1, role="verifier")
+    verifier["questions"] = {1: "figure"}
+    message = closing_step({"toolbox": verifier, "messages": [], "trace": []})["messages"][-1]["content"]
+    assert "call answer for every question" in message
+    investigator = make_tools("hero", run_id=1, budget=1)
+    message = closing_step({"toolbox": investigator, "messages": [], "trace": []})["messages"][-1]["content"]
+    assert message == "Stop working now and call finish with your summary."
+
+
+def test_each_page_the_verifier_reads_lists_its_open_questions(toolbox):
+    verifier = make_tools("hero", run_id=1, budget=10, role="verifier")
+    verifier["questions"] = {1: "figure", 2: "figure"}
+    verifier["answers"][1] = {"found": False}
+    assert "Questions still open: 2." in run_tool(verifier, "read_page", {"document_id": 1, "page": 1})
+    verifier["answers"][2] = {"found": False}
+    assert "Questions still open" not in run_tool(verifier, "read_page", {"document_id": 1, "page": 1})
+    assert "Questions still open" not in run_tool(toolbox, "read_page", {"document_id": 1, "page": 1})

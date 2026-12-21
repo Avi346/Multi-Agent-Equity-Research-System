@@ -12,7 +12,12 @@ VERIFIER_SKILLS = ["reading_results_tables", "units_and_periods", "standalone_vs
 BASE_CALLS = 4
 CALLS_PER_QUESTION = 3
 ONE_CRORE = 10_000_000
-COUNT_WORDS = ["unit", "vehicle", "no", "number"]
+MONEY_WORDS = ["rs", "inr", "rupee", "rupees"]
+TONNE_WORDS = ["t", "mt", "ton", "tonne"]
+KM_WORDS = ["km", "kms", "kilometre", "kilometer"]
+GENERIC_COUNT_WORDS = ["count", "number", "no", "nos", "unit", "volume"]
+FILLER_WORDS = ["in", "of", "q", "e", "per", "the"]
+FIXED_FAMILIES = ["%", "money", "money per", "tonne", "km", "count", "scale", ""]
 # claims the verifier re-derives; quote claims only need the citation check, computed claims their inputs
 CHECKED_KINDS = ["numeric", "range", "categorical", "not_disclosed"]
 
@@ -59,28 +64,81 @@ def verifier_prompt(company: str, questions: dict) -> str:
     return prompt + "\n\n# Guides\n\n" + "\n\n".join(guides)
 
 
-def unit_name(text: str) -> str:
-    name = squash(text).replace("percent", "%").replace("percentage", "%")
-    if len(name) > 1 and name.endswith("s"):
-        name = name[:-1]
-    return name
+def singular(word: str) -> str:
+    if len(word) > 3 and word.endswith("s"):
+        return word[:-1]
+    return word
+
+
+def unit_family(text: str, scaled: bool) -> str:
+    # the same unit is written many ways ("Rs/t", "Rs per tonne"; "patients", "count"), so units are
+    # compared by family; the values still have to agree, so a loose family cannot pass a wrong number
+    words = re.findall(r"[a-z%]+", text.replace("/", " per ").replace("₹", " rs "))
+    if "%" in text or re.search(r"per\s*cent", text):
+        return "%"
+    has_money = False
+    for word in words:
+        if word in MONEY_WORDS:
+            has_money = True
+    if has_money and "per" in words:
+        return "money per"
+    if has_money:
+        return "money"
+    kept = []
+    for word in words:
+        word = singular(word)
+        if word in TONNE_WORDS:
+            return "tonne"
+        if word in KM_WORDS:
+            return "km"
+        if word in GENERIC_COUNT_WORDS:
+            return "count"
+        if word not in FILLER_WORDS:
+            kept.append(word)
+    if not kept and scaled:
+        # a bare scale: write_claim stores "lakh" as crore, so it may be money or a count in lakh
+        return "scale"
+    return " ".join(sorted(set(kept)))
+
+
+def same_family(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    pair = {a, b}
+    if pair == {"money", "money per"}:
+        return True
+    if "%" in pair:
+        return False
+    if "scale" in pair:
+        other = (pair - {"scale"}).pop()
+        return other in ("money", "count") or other not in FIXED_FAMILIES
+    if "count" in pair:
+        other = (pair - {"count"}).pop()
+        return other not in FIXED_FAMILIES
+    if a == "" or b == "" or a in FIXED_FAMILIES or b in FIXED_FAMILIES:
+        return False
+    # specific words: "bed day" against "day"
+    a_words = set(a.split())
+    b_words = set(b.split())
+    return a_words <= b_words or b_words <= a_words
 
 
 def in_base_units(value: float, unit: str | None, precision: int | None) -> tuple[float, str, float]:
-    # money is already stored in crore; counts like "lakh units" are turned into plain units
+    # every figure is turned into plain units (rupees, tonnes, units) so that crore, lakh and million compare
     if unit is None:
         unit = ""
-    unit = unit.lower()
+    text = unit.lower()
+    text = re.sub(r"\bmnt\b|\bmmt\b", " million tonne ", text)
+    text = re.sub(r"\bcrs\b", " crore ", text)
     step = 0.0
     if precision is not None:
         step = 10.0 ** -precision
-    if unit == "crore":
-        return value, "crore", step
     for pattern, crore_factor in normalise.UNITS:
-        if re.search(pattern, unit):
+        if re.search(pattern, text):
             scale = crore_factor * ONE_CRORE
-            return value * scale, unit_name(re.sub(pattern, " ", unit)), step * scale
-    return value, unit_name(unit), step
+            family = unit_family(re.sub(pattern, " ", text), scaled=True)
+            return value * scale, family, step * scale
+    return value, unit_family(text, scaled=False), step
 
 
 def values_agree(a: float, a_step: float, b: float, b_step: float) -> bool:
@@ -104,19 +162,10 @@ def describe(found: dict) -> str:
     return f"{found['value']} {unit} {where}"
 
 
-def bare_scale_as_count(value: float, unit: str, step: float, other_unit: str) -> tuple[float, str, float]:
-    # write_claim stores a bare scale ("in lakh") as crore, like money; beside a count, it is that count
-    if unit == "crore" and other_unit in COUNT_WORDS:
-        return value * ONE_CRORE, other_unit, step * ONE_CRORE
-    return value, unit, step
-
-
 def same_figure(claim_value: float, claim: Claim, found_value: float, found: dict) -> str:
-    mine, my_unit, my_step = in_base_units(claim_value, claim.unit, claim.precision)
-    theirs, their_unit, their_step = in_base_units(found_value, found["unit"], found["precision"])
-    mine, my_unit, my_step = bare_scale_as_count(mine, my_unit, my_step, their_unit)
-    theirs, their_unit, their_step = bare_scale_as_count(theirs, their_unit, their_step, my_unit)
-    if my_unit != their_unit:
+    mine, my_family, my_step = in_base_units(claim_value, claim.unit, claim.precision)
+    theirs, their_family, their_step = in_base_units(found_value, found["unit"], found["precision"])
+    if not same_family(my_family, their_family):
         return "different unit"
     if values_agree(mine, my_step, theirs, their_step):
         return "same"
