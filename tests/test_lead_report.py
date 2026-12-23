@@ -277,3 +277,50 @@ def test_the_lead_sees_each_findings_quote():
                   quote="| 6 | Exceptional Items-Expense/(Income) | - | 25.28 | 6.01 |")
     text = lead.findings_text([claim])
     assert '[quote: "| 6 | Exceptional Items-Expense/(Income) | - | 25.28 | 6.01 |"]' in text
+
+
+def test_a_pick_that_leaves_out_an_exceptional_line_is_asked_again(toolbox, project_dir, monkeypatch):
+    ids = set_up_run()
+    earlier = add_claim("Exceptional items - loss/(gain) (net)", 12.0, period="FY26Q2")
+    add_claim("Profit before exceptional items and tax", 500.0, period="FY26Q2")
+    add_claim("Exceptional items", 7.0, period="FY26Q2", basis="standalone")
+    by_id = usable_by_id()
+    only_gain = {"one_offs": [{"claim": ids["gain"], "effect": "gain"}]}
+    assert lead.pick_errors(only_gain, by_id, BASES, PERIODS) == []
+    message = (f"Nothing was picked for hero in FY26Q2, but claim {earlier} (Exceptional items - loss/(gain) (net)) "
+               "is an exceptional items line for that period. Pick it, or the items inside it.")
+    assert lead.missed_line_errors(only_gain, by_id, BASES, PERIODS) == [message]
+
+    seen = []
+    replies = [pick({"claim": ids["gain"], "effect": "gain"}),
+               pick({"claim": ids["gain"], "effect": "gain"}, {"claim": earlier, "effect": "loss"}), "Done."]
+    monkeypatch.setattr(llm, "call_llm", fake_lead(replies, seen))
+    result = lead.run_lead(1, "A")
+    assert [item["claim"] for item in result["one_offs"]] == [ids["gain"], earlier]
+    assert "Pick it, or the items inside it." in seen[1][-1]["content"]
+
+
+def test_a_retry_that_is_worse_keeps_the_first_valid_pick(toolbox, project_dir, monkeypatch):
+    ids = set_up_run()
+    add_claim("Exceptional items", 12.0, period="FY26Q2")
+    replies = [pick({"claim": ids["gain"], "effect": "gain"}), pick({"claim": ids["margin"], "effect": "gain"}),
+               "Done."]
+    monkeypatch.setattr(llm, "call_llm", fake_lead(replies, []))
+    result = lead.run_lead(1, "A")
+    assert [item["claim"] for item in result["one_offs"]] == [ids["gain"]]
+    assert result["pick_errors"] == [] and result["results"][0]["pairs"]
+
+
+def test_an_unconfirmed_finding_is_named_but_never_given_a_figure(toolbox, project_dir, monkeypatch):
+    ids = set_up_run()
+    add_claim("Exceptional gain on sale", 9.53, status="unconfirmed", period="FY26Q2")
+    seen = []
+    monkeypatch.setattr(llm, "call_llm", fake_lead([pick({"claim": ids["gain"], "effect": "gain"}), "Done."], seen))
+    lead.run_lead(1, "A")
+    report.make_report(1)
+    assert ("hero: Exceptional gain on sale for FY26Q2 was found but the check could not confirm it, so it is left "
+            "out (no figure).") in seen[1][0]["content"]
+    with db.get_session() as session:
+        text = session.get(Run, 1).report
+    assert "## Found but not confirmed (not used in the conclusion)" in text
+    assert "hero: Exceptional gain on sale (FY26Q2)" in text and "9.53" not in text

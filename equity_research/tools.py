@@ -863,6 +863,23 @@ def reopens_a_page(toolbox: dict, name: str, args: dict | None) -> bool:
     return toolbox["role"] == "verifier" and toolbox["seen"].get(where) == "search_pages"
 
 
+def verifier_must_search(toolbox: dict, name: str, args: dict | None) -> bool:
+    # the small verifier read cover pages one by one until its reading ran out, never reaching the results
+    # page (fortis), so it may open only pages its own search returned, the pages next to them, or pages it read
+    if toolbox["role"] != "verifier" or name != "read_page" or not isinstance(args, dict):
+        return False
+    document_id = args.get("document_id")
+    page = args.get("page")
+    if (document_id, page) in toolbox["pages_read"]:
+        return False
+    if isinstance(page, bool) or not isinstance(page, (int, float)):
+        return True
+    for (seen_document, seen_page), found_with in toolbox["seen"].items():
+        if found_with == "search_pages" and seen_document == document_id and abs(seen_page - page) <= 1:
+            return False
+    return True
+
+
 def run_tool(toolbox: dict, name: str, args: dict | str) -> str:
     if toolbox["finished"]:
         return "The investigation is finished. No more tool calls."
@@ -888,6 +905,10 @@ def run_tool(toolbox: dict, name: str, args: dict | str) -> str:
         return (f"Reading new pages is closed: the rest of the budget is for saving {saved}. You can still open "
                 f"a page you already read with read_page ({pages_read_text(toolbox)}){also}. Use {save_tool}, "
                 f"then call finish.\n(tool calls left: {toolbox['calls_left']})")
+    if verifier_must_search(toolbox, name, args):
+        return ("Search first: you can open only a page your search_pages returned, the page just before or after "
+                "one, or a page you already read. Search for the line's name and period, then open a page from "
+                f"the results.\n(tool calls left: {toolbox['calls_left']})")
     if name != "finish" and not out_of_budget:
         toolbox["calls_left"] -= 1
     if name not in TOOLS or name not in toolbox["allowed"]:

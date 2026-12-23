@@ -342,10 +342,12 @@ def claim_entries(session, run: Run) -> list[dict]:
 
 
 def sort_claims(entries: list[dict], usable: list[str]) -> dict:
-    groups = {"findings": [], "not_disclosed": [], "disputed": []}
+    groups = {"findings": [], "not_disclosed": [], "disputed": [], "unconfirmed": []}
     for entry in entries:
         if entry["status"] == "disputed":
             groups["disputed"].append(entry)
+        elif entry["status"] == "unconfirmed" and entry["status"] not in usable:
+            groups["unconfirmed"].append(entry)
         elif entry["status"] in usable and entry["kind"] == "not_disclosed":
             groups["not_disclosed"].append(entry)
         elif entry["status"] in usable:
@@ -383,6 +385,11 @@ def findings_lines(groups: dict, companies: list[str]) -> list[str]:
         lines += ["", "## Disputed (not used in the conclusion)", ""]
         for entry in groups["disputed"]:
             lines.append(disputed_markdown(entry))
+    if groups["unconfirmed"]:
+        # listed without a value: only checked figures may appear as numbers in a report
+        lines += ["", "## Found but not confirmed (not used in the conclusion)", ""]
+        for entry in groups["unconfirmed"]:
+            lines.append(f"- [claim {entry['id']}] {entry['company']}: {entry['metric_label']} ({entry['period']})")
     return lines
 
 
@@ -412,7 +419,7 @@ def make_report(run_id: int) -> None:
                            "one_offs": run.lead.get("one_offs", []), "figures": run.lead.get("figures", []), "pick_errors": run.lead.get("pick_errors", []),
                            "lead_error": run.lead.get("error", ""), "findings": groups["findings"],
                            "not_disclosed": groups["not_disclosed"], "disputed": groups["disputed"],
-                           "incomplete": incomplete, "rounds": run.rounds, "verified": verified,
+                           "unconfirmed": groups["unconfirmed"], "incomplete": incomplete, "rounds": run.rounds, "verified": verified,
                            "seconds_total": run.seconds_total, "cost_inr": run.cost_inr, "tokens": run.tokens,
                            "seconds_by_stage": run.seconds_by_stage,
                            "seconds_rate_limited": run.seconds_rate_limited, "unpriced_models": unpriced}

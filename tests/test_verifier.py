@@ -8,7 +8,7 @@ from sqlmodel import select
 
 from equity_research import config, db, llm
 from equity_research.agents import closing_step, notes_so_far
-from equity_research.db import Claim, XbrlFact
+from equity_research.db import Claim, Page, XbrlFact
 from equity_research.tools import make_tools, run_tool
 from equity_research.verifier import (
     check_computed_claims,
@@ -41,7 +41,8 @@ def all_claims():
 
 def verifier_replies(value):
     return [
-        {"content": "", "tool_calls": [tool_call("r", "read_page", {"document_id": 1, "page": 1})]},
+        {"content": "", "tool_calls": [tool_call("s", "search_pages", {"query": "Revenue from operations"}),
+                                       tool_call("r", "read_page", {"document_id": 1, "page": 1})]},
         {"content": "", "tool_calls": [tool_call("a", "answer", {
             "question": 1, "found": True, "value": value, "unit": "crore", "document_id": 1, "page": 1,
             "quote": "Revenue from operations 14,687.43"})]},
@@ -408,6 +409,7 @@ def test_each_page_the_verifier_reads_lists_its_open_questions(toolbox):
     verifier = make_tools("hero", run_id=1, budget=10, role="verifier")
     verifier["questions"] = {1: "figure", 2: "figure"}
     verifier["answers"][1] = {"found": False}
+    run_tool(verifier, "search_pages", {"query": "Revenue from operations"})
     assert "Questions still open: 2." in run_tool(verifier, "read_page", {"document_id": 1, "page": 1})
     verifier["answers"][2] = {"found": False}
     assert "Questions still open" not in run_tool(verifier, "read_page", {"document_id": 1, "page": 1})
@@ -426,3 +428,21 @@ def test_with_reading_closed_the_verifier_can_still_open_a_page_its_search_retur
     investigator["calls_left"] = 5
     run_tool(investigator, "search_pages", {"query": "associate gain"})
     assert run_tool(investigator, "read_page", {"document_id": 3, "page": 1}).startswith("Reading new pages is closed")
+
+
+def test_the_verifier_opens_only_pages_its_search_found(toolbox):
+    with db.get_session() as session:
+        for number in [2, 3, 4]:
+            session.add(Page(document_id=1, page_number=number, text=f"Notes page {number}"))
+        session.commit()
+    verifier = make_tools("hero", run_id=1, budget=10, role="verifier")
+    refused = run_tool(verifier, "read_page", {"document_id": 1, "page": 3})
+    assert refused.startswith("Search first") and verifier["calls_left"] == 10
+    assert run_tool(verifier, "read_page", {"document_id": 1, "page": "1"}).startswith("Search first")
+    assert "doc 1 page 1" in run_tool(verifier, "search_pages", {"query": "Revenue from operations"})
+    assert "Doc 1, page 1" in run_tool(verifier, "read_page", {"document_id": 1, "page": 1})
+    assert "Doc 1, page 2" in run_tool(verifier, "read_page", {"document_id": 1, "page": 2})
+    # the page next to a search result is allowed, but not the one after it
+    assert run_tool(verifier, "read_page", {"document_id": 1, "page": 3}).startswith("Search first")
+    assert "Doc 1, page 2" in run_tool(verifier, "read_page", {"document_id": 1, "page": 2})
+    assert "Doc 1, page 3" in run_tool(toolbox, "read_page", {"document_id": 1, "page": 3})

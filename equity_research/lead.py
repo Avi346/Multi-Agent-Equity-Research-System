@@ -135,6 +135,40 @@ def double_count_errors(number: int, earlier: Claim, claim: Claim) -> list[str]:
     return []
 
 
+def is_exceptional_line(claim: Claim, bases: dict, periods: list[str]) -> bool:
+    # only a plain exceptional-items amount the lead could pick; "Profit before exceptional items" and the like
+    # are other figures, so any of these words leaves the claim out
+    label = claim.metric_label.lower()
+    if "exceptional" not in label:
+        return False
+    for word in ["before", "after", "excluding", "change", "profit", "tax", "growth", "share"]:
+        if word in label:
+            return False
+    if claim.kind != "numeric" or claim.unit != "crore" or claim.source == "computed" or not claim.value:
+        return False
+    if claim.company not in bases or claim.period not in periods:
+        return False
+    return not claim.basis or claim.basis == bases[claim.company]
+
+
+def missed_line_errors(picks: dict, claims_by_id: dict, bases: dict, periods: list[str]) -> list[str]:
+    # a pick once left out a whole period's exceptional line (tmpv FY27Q1), which reads as "no one-offs"
+    covered = []
+    for item in picks["one_offs"]:
+        claim = claims_by_id[item["claim"]]
+        covered.append((claim.company, claim.period))
+    errors = []
+    for claim in claims_by_id.values():
+        place = (claim.company, claim.period)
+        if place in covered or not is_exceptional_line(claim, bases, periods):
+            continue
+        covered.append(place)
+        errors.append(f"Nothing was picked for {claim.company} in {claim.period}, but claim {claim.id} "
+                      f"({claim.metric_label}) is an exceptional items line for that period. Pick it, or the "
+                      "items inside it.")
+    return errors
+
+
 def picked_items(picks: dict, claims_by_id: dict) -> list[dict]:
     items = []
     for item in picks["one_offs"]:
@@ -157,13 +191,20 @@ def pick_one_offs(run: Run, claims: list[Claim], bases: dict) -> tuple[list[dict
                     "{bases}": "\n".join(base_lines), "{findings}": findings_text(claims)})},
                 {"role": "user", "content": "Pick the one-off items."}]
     errors = []
+    # a valid pick that left out an exceptional line is asked again once, but kept if the retry is no better
+    fallback = None
     for attempt in range(PLAN_ATTEMPTS):
         reply = ask(messages, run.id)
         picks = parse_plan(reply)
         errors = pick_errors(picks, claims_by_id, bases, run.periods)
         if not errors:
-            return picked_items(picks, claims_by_id), []
+            errors = missed_line_errors(picks, claims_by_id, bases, run.periods)
+            if not errors:
+                return picked_items(picks, claims_by_id), []
+            fallback = picked_items(picks, claims_by_id)
         messages = rejected(messages, reply, errors)
+    if fallback is not None:
+        return fallback, []
     return [], errors
 
 
@@ -390,6 +431,12 @@ def not_settled_text(session, run: Run) -> str:
     disputed = session.exec(select(Claim).where(Claim.run_id == run.id, Claim.status == "disputed")).all()
     for claim in disputed:
         lines.append(f"- {claim.company}: {claim.metric_label} for {claim.period} is disputed (no figure).")
+    # without this an unconfirmed one-off reads as "there were no one-offs" (fortis FY27Q1)
+    unconfirmed = session.exec(select(Claim).where(Claim.run_id == run.id, Claim.status == "unconfirmed")
+                               .order_by(Claim.company, Claim.id)).all()
+    for claim in unconfirmed:
+        lines.append(f"- {claim.company}: {claim.metric_label} for {claim.period} was found but the check could "
+                     "not confirm it, so it is left out (no figure).")
     for name in incomplete_names(run):
         lines.append(f"- {name}: stopped by an error, so its findings may be incomplete.")
     if not lines:
