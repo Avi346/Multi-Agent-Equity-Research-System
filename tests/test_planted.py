@@ -182,3 +182,44 @@ def test_review_marks_round_trip(monkeypatch, tmp_path):
     # writing again from the automatic result keeps both rows and both marks
     planted.write_review(rows)
     assert planted.read_review_marks() == {1: "no", 2: "yes"}
+
+
+def test_grouped_pass_sends_four_claims_per_run_and_resumes(planted_db, monkeypatch, tmp_path):
+    rows = []
+    checks = []
+    for number in range(6):
+        row = planted_row("none", 14687.43)
+        row["id"] = f"P-{number}"
+        rows.append(row)
+        checks.append({"id": row["id"], "error": "none", "company": "acme", "layer": "passed"})
+    stopped = planted_row("wrong_page", 14687.43, page=2)
+    rows.append(stopped)
+    checks.append({"id": stopped["id"], "error": "wrong_page", "company": "acme", "layer": "citation"})
+    monkeypatch.setattr(planted, "planted_by_company", lambda: {"acme": rows})
+    monkeypatch.setattr(planted, "CHECKS_PATH", tmp_path / "checks.jsonl")
+    monkeypatch.setattr(planted, "GROUPED_PATH", tmp_path / "grouped.jsonl")
+    planted.append_rows(planted.CHECKS_PATH, checks)
+
+    sizes = []
+
+    def verify(company, run_id):
+        with Session(db.engine) as session:
+            claims = session.exec(select(Claim).where(Claim.run_id == run_id)).all()
+            sizes.append(len(claims))
+            for claim in claims:
+                claim.status = "verified"
+                session.add(claim)
+            session.commit()
+        return {"error": ""}
+
+    monkeypatch.setattr(planted.verifier, "verify_company", fake_verify({}, error="APITimeoutError"))
+    assert planted.run_grouped_pass() == 2
+    assert not planted.GROUPED_PATH.exists()
+
+    monkeypatch.setattr(planted.verifier, "verify_company", verify)
+    assert planted.run_grouped_pass() == 0
+    assert sizes == [4, 2]
+    found = planted.run_eval.read_jsonl(planted.GROUPED_PATH)
+    assert [row["group"] for row in found] == ["acme-0"] * 4 + ["acme-1"] * 2
+    assert planted.run_grouped_pass() == 0
+    assert sizes == [4, 2]

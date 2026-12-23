@@ -12,6 +12,9 @@ from eval import grade, run_eval
 
 CHECKS_PATH = run_eval.RESULTS_DIR / "planted_checks.jsonl"
 VERIFIER_PATH = run_eval.RESULTS_DIR / "planted_verifier.jsonl"
+GROUPED_PATH = run_eval.RESULTS_DIR / "planted_verifier_grouped.jsonl"
+# real runs give the verifier 2-4 questions per company; all of a company's planted claims at once ran it dry
+GROUP_SIZE = 4
 REVIEW_PATH = run_eval.RESULTS_DIR / "real_errors_review.csv"
 REVIEW_COLUMNS = ["claim_id", "lane", "company", "period", "basis", "metric_label", "value", "unit", "xbrl_value",
                   "status", "page", "quote", "is_error"]
@@ -148,14 +151,52 @@ def run_verifier_pass() -> int:
     return left
 
 
-def run_verifier() -> None:
+def planted_groups() -> list[tuple[str, str, list[dict]]]:
+    # only claims that got past the code layers reach the verifier
+    passed = []
+    for row in run_eval.read_jsonl(CHECKS_PATH):
+        if row["layer"] == "passed":
+            passed.append(row["id"])
+    groups = []
+    for company, rows in planted_by_company().items():
+        waiting = []
+        for row in rows:
+            if row["id"] in passed:
+                waiting.append(row)
+        for start in range(0, len(waiting), GROUP_SIZE):
+            groups.append((f"{company}-{start // GROUP_SIZE}", company, waiting[start:start + GROUP_SIZE]))
+    return groups
+
+
+def run_grouped_pass() -> int:
+    done = []
+    for row in run_eval.read_jsonl(GROUPED_PATH):
+        done.append(row["group"])
+    groups = planted_groups()
+    for index, (key, company, rows) in enumerate(groups):
+        if key in done:
+            continue
+        _, results = check_company(company, rows, save=True)
+        found = verifier_rows(company, results)
+        if found is None:
+            return len(groups) - index
+        if not found:
+            found = [{"id": None, "error": None, "company": company, "status": None}]
+        for row in found:
+            row["group"] = key
+        append_rows(GROUPED_PATH, found)
+        print(f"{key}: {len(found)} claims verified")
+    return 0
+
+
+def run_verifier(one_pass) -> None:
     config.CACHE_DIR = config.ROOT_DIR / "cache" / "eval" / "planted"
     config.MAX_RETRIES = run_eval.PATIENT_RETRIES
     while True:
-        left = run_verifier_pass()
+        left = one_pass()
         if left == 0:
             return
-        print(f"{left} companies left; waiting {run_eval.WAIT_SECONDS // 60} minutes")
+        print(f"{left} left; waiting {run_eval.WAIT_SECONDS // 60} minutes")
         time.sleep(run_eval.WAIT_SECONDS)
 
 
@@ -373,9 +414,14 @@ def main() -> None:
     if command == "checks":
         run_checks()
     if command == "verify":
-        run_verifier()
+        run_verifier(run_verifier_pass)
+    if command == "verify-grouped":
+        run_verifier(run_grouped_pass)
     if command == "summary":
-        summary = planted_summary(run_eval.read_jsonl(CHECKS_PATH), run_eval.read_jsonl(VERIFIER_PATH))
+        path = VERIFIER_PATH
+        if len(sys.argv) > 2 and sys.argv[2] == "grouped":
+            path = GROUPED_PATH
+        summary = planted_summary(run_eval.read_jsonl(CHECKS_PATH), run_eval.read_jsonl(path))
         print(json.dumps(summary, indent=1))
         print(json.dumps(rates(summary), indent=1))
         for problem in code_layer_problems(summary):
