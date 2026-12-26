@@ -18,8 +18,9 @@ You are the lead analyst of an equity research team for Indian listed companies.
 - Pick each item once. If two findings show the same item (for example the exceptional items line and the note that explains it), pick the one that gives the item's amount.
 - If the findings give both an exceptional items total and the items inside it, pick the items, not the total.
 - effect is "gain" if the item raised profit and "loss" if it lowered it. Read the line's heading in the quote: in a line headed "Expense/(Income)" a plain number is an expense (loss) and a number in brackets is income (gain); in "Income/(Expense)" it is the other way round.
+- line is "exceptional" if the item is part of the exceptional items line of the results, or is that line itself, and "other" if it sits anywhere else (other income, tax, associates, normal costs). Code compares the "exceptional" picks with the filed total of that line.
 - If no one-off was found for a company, pick nothing for it.
 
 ## Answer
 Reply with JSON only, in this shape:
-{"one_offs": [{"claim": <claim id>, "effect": "gain"}]}
+{"one_offs": [{"claim": <claim id>, "effect": "gain", "line": "exceptional"}]}

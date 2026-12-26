@@ -39,8 +39,10 @@ def claims_by_id():
     return by_id
 
 
-def fake_lead(replies):
+def fake_lead(replies, asked=None):
     def call(provider, model, messages, agent=None, **kwargs):
+        if asked is not None:
+            asked.append(messages[-1]["content"])
         return {"content": replies.pop(0)}
     return call
 
@@ -64,12 +66,14 @@ def test_the_figure_pick_is_checked_by_code(toolbox):
         inputs = lead.company_inputs(session, ["hero", "acme"])
 
     good = {"figures": [{"claim": q1, "input": "volume"}, {"claim": q2, "input": "volume"}]}
-    assert lead.figure_errors(good, claims_by_id(), inputs, PERIODS) == []
+    figures, errors = lead.check_figures(good, claims_by_id(), inputs, PERIODS)
+    assert errors == [] and [figures[0]["value"], figures[1]["value"]] == [15.0, 16.5]
     bad = {"figures": [{"claim": q1, "input": "price"}, {"claim": hidden, "input": "volume"},
                        {"claim": old, "input": "volume"}, {"claim": q2, "input": "volume"},
                        {"claim": q2, "input": "volume"}, {"claim": q2_again, "input": "volume"},
                        {"claim": other, "input": "volume"}, "volume"]}
-    assert lead.figure_errors(bad, claims_by_id(), inputs, PERIODS) == [
+    figures, errors = lead.check_figures(bad, claims_by_id(), inputs, PERIODS)
+    assert errors == [
         "Item 1: input for hero must be one of: volume.",
         f"Item 2: claim {hidden} is not a single figure.",
         f"Item 3: claim {old} is for FY26Q4, not one of the periods asked about.",
@@ -77,8 +81,10 @@ def test_the_figure_pick_is_checked_by_code(toolbox):
         "Item 6: volume for hero in FY27Q2 is already picked; pick one finding for each figure.",
         "Item 7: acme has no volume x price formula, so pick nothing for it.",
         "Item 8 must be an object with claim and input."]
-    assert lead.figure_errors(None, claims_by_id(), inputs, PERIODS) == [
-        'The reply must be JSON with a "figures" list (it may be empty).']
+    # only picks of the one good figure are left
+    assert [figures[0]["claim"], figures[1]["claim"], figures[2]["claim"], len(figures)] == [q2, q2, q2_again, 3]
+    assert lead.check_figures(None, claims_by_id(), inputs, PERIODS) == (
+        [], ['The reply must be JSON with a "figures" list (it may be empty).'])
 
 
 def test_a_type_b_run_gives_the_split_and_the_report(toolbox, project_dir, monkeypatch):
@@ -124,8 +130,80 @@ def test_a_missing_quarter_and_a_rejected_pick(toolbox, project_dir, monkeypatch
     report.make_report(1)
     with db.get_session() as session:
         text = session.get(Run, 1).report
-    assert result["results"] == [] and result["pick_errors"] == ["Item 1: input for hero must be one of: volume."]
-    assert "The lead's pick of figures was rejected, so none were used" in text
+    assert result["pick_errors"] == ["Item 1: input for hero must be one of: volume."]
+    assert result["figures"] == [] and result["results"][0]["pairs"][0]["volume_share"] is None
+    assert "Some of the lead's picks were refused: Item 1: input for hero must be one of: volume." in text
+
+
+def test_a_figure_picked_twice_needs_one_value(toolbox, monkeypatch):
+    set_up_run(["hero"])
+    q1 = add_claim("hero", "FY27Q1", 15.0)
+    q2 = add_claim("hero", "FY27Q2", 16.5)
+    same = add_claim("hero", "FY27Q2", 16.5)
+    different = add_claim("hero", "FY27Q2", 15.9)
+    for third, share, found in [(same, 47.1681, []), (different, None, ["two different figures for volume in FY27Q2"])]:
+        pick = figures((q1, "volume"), (q2, "volume"), (third, "volume"))
+        monkeypatch.setattr(llm, "call_llm", fake_lead([pick, pick, "Hero's growth came from both."]))
+
+        pair = lead.run_lead(1, "B")["results"][0]["pairs"][0]
+
+        assert (pair["volume_share"], pair["problems"]) == (share, found)
+
+
+def test_a_bad_pick_for_one_company_leaves_the_others_their_answer(toolbox, project_dir, monkeypatch):
+    set_up_run(["hero", "tvsmotor"])
+    with db.get_session() as session:
+        session.add(Document(company="tvsmotor", sector="autos", fy_end="March", period="FY27Q2", doc_type="results",
+                             path="tvsmotor.pdf", num_pages=1))
+        session.commit()
+    q1 = add_claim("hero", "FY27Q1", 15.0)
+    q2 = add_claim("hero", "FY27Q2", 16.5)
+    hidden = add_claim("tvsmotor", "FY27Q2", None, unit=None, kind="not_disclosed")
+    pick = figures((q1, "volume"), (hidden, "volume"), (q2, "volume"))
+    # the second reply is worse than the first, so the good picks of the first are kept
+    for second in [pick, "I cannot do this."]:
+        monkeypatch.setattr(llm, "call_llm", fake_lead([pick, second, "Hero's growth came from both."]))
+
+        result = lead.run_lead(1, "B")
+
+        assert result["results"][0]["pairs"][0]["volume_share"] == 47.1681
+        assert result["results"][1]["pairs"][0]["problems"] == [
+            "no figure for volume in FY27Q1 (not disclosed or not found)",
+            "no figure for volume in FY27Q2 (not disclosed or not found)"]
+        assert len(result["pick_errors"]) == 1
+
+
+def test_the_lead_is_asked_once_about_a_confirmed_figure_it_left_out(toolbox, monkeypatch):
+    set_up_run(["hero"])
+    q1 = add_claim("hero", "FY27Q1", 15.0)
+    q2 = add_claim("hero", "FY27Q2", 16.5)
+    growth = add_claim("hero", "FY27Q1", 8.0, unit="%")
+    one = figures((q2, "volume"))
+    both = figures((q1, "volume"), (q2, "volume"))
+    asked = []
+    monkeypatch.setattr(llm, "call_llm", fake_lead([one, both, "Hero's growth came from both."], asked))
+
+    result = lead.run_lead(1, "B")
+
+    assert f"Nothing is picked as volume for hero in FY27Q1, but claim {q1} (sales volume) may be it." in asked[1]
+    assert f"claim {growth}" not in asked[1]
+    assert result["results"][0]["pairs"][0]["volume_share"] == 47.1681 and result["pick_errors"] == []
+
+    # it may leave the figure out again, and a useless second reply does not cost the first pick
+    for second in [one, "I cannot do this."]:
+        monkeypatch.setattr(llm, "call_llm", fake_lead([one, second, "No split."]))
+        result = lead.run_lead(1, "B")
+        assert len(result["figures"]) == 1 and result["figures"][0]["claim"] == q2 and result["pick_errors"] == []
+
+
+def test_the_unit_shows_which_figure_a_finding_cannot_be():
+    for unit, name, problem in [("lakh units", "volume", ""), ("MTPA", "volume", ""), ("beds", "beds", ""),
+                                ("percent", "occupancy", ""), ("Rs./t", "price", ""), ("crore", "price", ""),
+                                ("Rs./t", "volume", "is an amount in rupees, not a volume figure"),
+                                ("crore", "beds", "is an amount in crore, not a beds figure"),
+                                ("%", "price", "is a %, not the price itself"),
+                                ("beds", "occupancy", "is not a %, as an occupancy rate is")]:
+        assert lead.unit_problem(Claim(unit=unit), name) == problem
 
 
 def test_computed_crore_and_mixed_basis_picks_are_refused(toolbox):
@@ -141,9 +219,10 @@ def test_computed_crore_and_mixed_basis_picks_are_refused(toolbox):
                          {"claim": standalone, "input": "volume"}, {"claim": consolidated, "input": "volume"}]}
     mixed = (f"Item 4: claim {consolidated} is consolidated but claim {standalone} (volume for hero in FY27Q1) is "
              "standalone; pick figures on one basis.")
-    assert lead.figure_errors(picks, claims_by_id(), inputs, PERIODS) == [
-        f"Item 1: claim {computed} is a calculation, not a figure reported in the filings.",
-        f"Item 2: claim {money} is an amount in crore, not a volume figure.", mixed]
+    figures, errors = lead.check_figures(picks, claims_by_id(), inputs, PERIODS)
+    assert errors == [f"Item 1: claim {computed} is a calculation, not a figure reported in the filings.",
+                      f"Item 2: claim {money} is an amount in crore, not a volume figure.", mixed]
+    assert len(figures) == 1 and figures[0]["claim"] == standalone
 
 
 def test_a_maths_error_for_one_company_does_not_stop_the_lead(toolbox, monkeypatch):

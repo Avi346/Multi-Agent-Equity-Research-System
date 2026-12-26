@@ -50,3 +50,29 @@ def test_transcribe_all_replaces_only_scanned_pages(tmp_path, monkeypatch):
     assert [p.from_image for p in pages] == [False, True]
     assert pages[1].text == "| Revenue from operations | 14,687.43 |"
     assert "Revenue from operations 14,687.43" in pages[0].text
+
+
+def test_a_scanned_slide_gets_its_chart_values_beside_the_quarters(tmp_path, monkeypatch):
+    pdf = pymupdf.open()
+    pdf.new_page()
+    pdf.save(tmp_path / "slides.pdf")
+    monkeypatch.setattr(config, "ROOT_DIR", tmp_path)
+    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    SQLModel.metadata.create_all(engine)
+    monkeypatch.setattr(db, "engine", engine)
+    transcription = "Sales Realisation\n5,034\n5,218\nQ4FY26\nQ1FY27\n19"
+    monkeypatch.setattr(llm, "call_llm", lambda *args, **kwargs: {"content": transcription})
+
+    with Session(engine) as session:
+        document = Document(company="jupiter", sector="hospitals", fy_end="March", period="FY27Q1",
+                            doc_type="presentation", path="slides.pdf")
+        session.add(document)
+        session.flush()
+        session.add_all(load_pages(document))
+        session.commit()
+    transcribe_all(max_pages=1)
+
+    with Session(engine) as session:
+        page = session.exec(select(Page)).one()
+    assert page.text == transcription
+    assert page.tables_md.split("\n") == ["Sales Realisation", "", "", "Q4FY26: 5,034", "Q1FY27: 5,218", "19"]

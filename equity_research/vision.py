@@ -6,7 +6,7 @@ from sqlmodel import select
 
 from equity_research import config, db, llm
 from equity_research.db import Document, Page
-from equity_research.pdf_text import NEAR_EMPTY_CHARS, open_pdf
+from equity_research.pdf_text import NEAR_EMPTY_CHARS, open_pdf, pair_scanned_charts
 
 
 def invisible_share(page: pymupdf.Page) -> float:
@@ -83,6 +83,8 @@ def transcribe_all(max_pages: int, workers: int = 1) -> None:
             for (document, row), text in zip(batch, texts):
                 row.text = text
                 row.tables_md = text
+                if document.doc_type == "presentation":
+                    row.tables_md = pair_scanned_charts(text)
                 row.from_image = True
                 session.add(row)
             session.commit()

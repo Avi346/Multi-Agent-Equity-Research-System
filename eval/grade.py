@@ -6,24 +6,12 @@ from pathlib import Path
 
 from sqlmodel import select
 
-from equity_research import compute, db, report
+from equity_research import compute, db, normalise, report
 from equity_research.db import Claim, Run
+from equity_research.normalise import item_of
 from eval import run_eval
 
 GOLD_DIR = Path(__file__).parent / "gold"
-
-# a metric label maps to one item: the first in this order whose words it contains, so "realisation per
-# tonne" is a price (not a volume) and "occupied beds" or "revenue per occupied bed" are not census beds
-ITEM_ORDER = [
-    ("price", ["price", "realisation", "realization", "arpob", "revenue per", "per bed", "per patient", "asp"]),
-    ("occupied_beds", ["occupied"]),
-    ("operational_beds", ["operational"]),
-    ("occupancy", ["occupancy"]),
-    ("beds", ["bed"]),
-    ("one_off", ["one-off", "one off", "one-time", "one time", "exceptional"]),
-    ("volume", ["volume", "units", "despatch", "dispatch", "tonne"]),
-]
-COUNT_WORDS = ["units", "unit", "vehicles", "vehicle", "motorcycles", "nos", "numbers"]
 
 
 def load_jsonl(name: str) -> list[dict]:
@@ -45,27 +33,16 @@ def decimals(value: float) -> int:
     return len(fraction)
 
 
-def unit_scale(unit: str | None, money: bool) -> tuple[int, str]:
-    # "MnT" and "MMT" are million tonnes in these filings; compute.unit_parts leaves them alone
-    words = ""
-    if unit is not None:
-        words = unit.lower().strip()
-    words = re.sub(r"^(mnt|mmt)$", "million tonnes", words)
-    words = re.sub(r"\bcrs\b", "crore", words)
-    # "Rs./MT of Cement" is a price per tonne; the product named after "of" is not part of the unit
-    words = re.sub(r"\s+of\s+[a-z ]+$", "", words)
-    multiplier, rest = compute.unit_parts(words, money)
-    if rest in COUNT_WORDS:
-        rest = "units"
-    return multiplier, rest
+def unit_scale(unit: str, money: bool) -> tuple[int, str]:
+    return compute.unit_parts(re.sub(r"\bcrs\b", "crore", unit), money)
 
 
 def numbers_match(claim_value: float, claim_unit: str | None, claim_precision: int | None,
                   label_value: float, label_unit: str, money: bool) -> bool:
-    claim_multiplier, claim_rest = unit_scale(claim_unit, money)
-    label_multiplier, label_rest = unit_scale(label_unit, money)
-    # a bare scale word ("in lakh") leaves no unit word, so only two different unit words are a mismatch
-    if claim_rest != "" and label_rest != "" and claim_rest != label_rest:
+    claim_multiplier, claim_rest = unit_scale(normalise.unit_words(claim_unit, claim_value), money)
+    label_multiplier, label_rest = unit_scale(normalise.unit_words(label_unit, label_value), money)
+    # sizes are compared, not unit words: the same beds are "beds" on one page and "census beds" on the next
+    if ("%" in claim_rest) != ("%" in label_rest):
         return False
     if claim_precision is None:
         claim_precision = decimals(claim_value)
@@ -113,15 +90,6 @@ def claim_matches(claim: dict, label: dict) -> bool:
         if numbers_match(claim_value, claim["unit"], claim["precision"], value, label["unit"], money):
             return True
     return False
-
-
-def item_of(metric_label: str) -> str | None:
-    words = metric_label.lower()
-    for item, item_words in ITEM_ORDER:
-        for word in item_words:
-            if word in words:
-                return item
-    return None
 
 
 def says_not_disclosed(claims: list[dict], label: dict) -> bool:
@@ -174,6 +142,8 @@ def grade_label(label: dict, claims: list[dict], lead: dict, disputed: tuple = (
 
 
 def is_exceptional_line(item: dict, claims: list[dict]) -> bool:
+    if item.get("line") == "exceptional":
+        return True
     for claim in claims:
         if claim.get("id") == item.get("claim"):
             return "exceptional" in claim["metric_label"].lower()

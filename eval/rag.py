@@ -3,9 +3,9 @@ import json
 import openai
 from sqlmodel import select
 
-from equity_research import config, db, llm, normalise, search
+from equity_research import config, db, llm, search
 from equity_research.db import Document, Page
-from equity_research.tools import READ_CHARS, company_fy_end
+from equity_research.tools import documents_period, page_as_read
 
 EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
 RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
@@ -95,13 +95,9 @@ def company_pages(company: str, period: str) -> list[dict]:
 def page_dicts(rows: list) -> list[dict]:
     pages = []
     for page, document in rows:
-        shown = page.tables_md
-        if not shown:
-            shown = page.text
-        if len(shown) > READ_CHARS:
-            shown = shown[:READ_CHARS] + "\n[page cut short]"
+        # the same view of a page that read_page gives the agents
         pages.append({"document_id": document.id, "page": page.page_number, "doc_type": document.doc_type,
-                      "period": document.period, "text": page.text, "shown": shown})
+                      "period": document.period, "text": page.text, "shown": page_as_read(page, document.doc_type)})
     return pages
 
 
@@ -199,15 +195,13 @@ def retrieve(pages: list[dict], queries: list[str], found: dict) -> list[dict]:
 
 
 def normal_periods(company: str, periods: list[str]) -> list[str]:
-    # the same quarter written twice ("FY27Q2", "Q2 FY27") is used once
-    fy_end = company_fy_end(company)
+    # the same quarter written twice ("FY27Q2", "Q2 FY27") is used once, and an older quarter with no filings here is
+    # looked up in those a year later, as the agents' search tool does
     done = []
     for period in periods:
-        normal_period = normalise.to_period(period, fy_end)
-        if normal_period is None:
-            normal_period = period
-        if normal_period not in done:
-            done.append(normal_period)
+        period = documents_period({"company": company}, period)
+        if period not in done:
+            done.append(period)
     return done
 
 

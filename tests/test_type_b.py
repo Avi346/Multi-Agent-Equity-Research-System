@@ -31,7 +31,6 @@ def test_units_and_days():
     assert compute.unit_parts("'000 units") == (1000, "units")
     assert compute.unit_parts("Mn T") == (1000000, "t")
     assert compute.unit_parts("Rs./t") == compute.unit_parts("Rs per tonne") == compute.unit_parts("INR/t") == (1, "rs/t")
-    assert compute.unit_parts("MT") == (1, "mt")
     assert compute.unit_parts(None) == (1, "")
     assert compute.unit_parts("per cent") == compute.unit_parts("%") == (1, "%")
     # an ARPOB written in Rs lakh is stored by write_claim as crore; it is still rupees
@@ -41,12 +40,8 @@ def test_units_and_days():
     assert compute.unit_parts("units in lakh") == (100000, "units")
     assert compute.unit_parts("Nos. in lakh") == (100000, "nos")
     assert compute.unit_parts("tonnes in '000") == (1000, "t")
-    assert compute.unit_parts("MTPA") == compute.unit_parts("MT") == (1, "mt")
     assert compute.unit_parts("Rs/MT") == compute.unit_parts("Rs per tonne") == (1, "rs/t")
     assert compute.unit_parts("Rs per day") == compute.unit_parts("INR") == (1, "rs")
-    assert compute.units_match({"volume": "", "price": "rs/t"}, {"volume": "t", "price": "rs/t"})
-    assert not compute.units_match({"volume": "", "price": "rs/t"}, {"volume": "mt", "price": "rs/t"})
-    assert not compute.units_match({"volume": "t", "price": ""}, {"volume": "t", "price": "rs/t"})
     assert compute.period_days("FY27Q2", "March") == 92
     assert compute.period_days("FY27Q4", "March") == 90
     assert compute.period_days("FY28Q4", "March") == 91
@@ -73,7 +68,7 @@ def test_autos_price_is_standalone_revenue_per_unit(toolbox):
     assert pair["revenue_change_pct"] == 22.3953
 
 
-def test_cement_mixes_scales_but_not_units(toolbox):
+def test_cement_volumes_written_in_different_units(toolbox):
     add_company("indiacem", "cement")
     add_revenue("indiacem", "FY27Q1", "consolidated", 1000.0)
     add_revenue("indiacem", "FY27Q2", "consolidated", 1100.0)
@@ -89,19 +84,28 @@ def test_cement_mixes_scales_but_not_units(toolbox):
     assert (pair["volume_share"], pair["price_share"]) == (86.2131, 13.7869)
     assert (pair["revenue_from"], pair["revenue_to"], pair["revenue_change_pct"]) == (1000.0, 1100.0, 10.0)
 
-    items[0] = figure("indiacem", "FY27Q1", "volume", 2.5, "MT")
+    for value, unit in [(2.5, "MT"), (2.5, "MnT"), (2.5, "MTPA"), (25.0, "lakh MT"), (2500000.0, "MT")]:
+        items[0] = figure("indiacem", "FY27Q1", "volume", value, unit)
+        assert type_b("indiacem", items)["pairs"][0]["volume_share"] == 86.2131
+
+    # a price per bag beside a price per tonne, and a volume that is out by ten times
+    wrong_unit = "more than doubles or halves between FY27Q1 and FY27Q2, so the two figures are probably not in the "
+    items[2] = figure("indiacem", "FY27Q1", "price", 250.0, "Rs per bag")
     pair = type_b("indiacem", items)["pairs"][0]
-    expected = ("units differ between FY27Q1 ({'volume': 'mt', 'price': 'rs/t'}) and FY27Q2 "
-                "({'volume': 't', 'price': 'rs/t'})")
-    assert pair["problems"] == [expected]
+    assert pair["problems"] == [f"price {wrong_unit}same unit or not the same measure"]
     assert (pair["volume_share"], pair["volume_change_pct"]) == (None, None)
+    items[2] = figure("indiacem", "FY27Q1", "price", 5000.0, "Rs./t")
+    items[1] = figure("indiacem", "FY27Q2", "volume", 28.3, "million tonnes")
+    assert type_b("indiacem", items)["pairs"][0]["problems"] == [f"volume {wrong_unit}same unit or not the same measure"]
 
 
 def test_hospital_volume_is_occupied_bed_days(toolbox):
     add_company("jupiter", "hospitals")
-    items = [figure("jupiter", "FY27Q1", "beds", 1000.0, "beds"), figure("jupiter", "FY27Q2", "beds", 1000.0, "beds"),
+    items = [figure("jupiter", "FY27Q1", "beds", 1000.0, "beds"),
+             figure("jupiter", "FY27Q2", "beds", 1000.0, "census beds"),
              figure("jupiter", "FY27Q1", "occupancy", 60.0, "%"), figure("jupiter", "FY27Q2", "occupancy", 62.0, "%"),
-             figure("jupiter", "FY27Q1", "price", 70000.0, "INR"), figure("jupiter", "FY27Q2", "price", 72000.0, "Rs")]
+             figure("jupiter", "FY27Q1", "price", 70000.0, "INR"),
+             figure("jupiter", "FY27Q2", "price", 72000.0, "Rs per occupied bed per day")]
 
     pair = type_b("jupiter", items)["pairs"][0]
 
@@ -130,8 +134,11 @@ def test_missing_or_bad_figures_give_no_split(toolbox):
     items += [figure("jupiter", "FY27Q1", "occupancy", 0.6, ""), figure("jupiter", "FY27Q2", "occupancy", 62.0, "%")]
     assert type_b("jupiter", items)["pairs"][0]["problems"] == ["occupancy for FY27Q1 is not a % up to 100"]
     hero_tonnes = [figure("hero", "FY27Q1", "volume", 1.5, "MT"), figure("hero", "FY27Q2", "volume", 1.6, "MT")]
-    assert type_b("hero", hero_tonnes)["pairs"][0]["problems"] == ["volume for FY27Q1 is in mt, not a count of units",
-                                                                    "volume for FY27Q2 is in mt, not a count of units"]
+    assert type_b("hero", hero_tonnes)["pairs"][0]["problems"] == ["volume for FY27Q1 is in t, not a count of vehicles",
+                                                                    "volume for FY27Q2 is in t, not a count of vehicles"]
+    hero_growth = [figure("hero", "FY27Q1", "volume", 10.0, "% YoY"), figure("hero", "FY27Q2", "volume", 8.0, "%")]
+    assert type_b("hero", hero_growth)["pairs"][0]["problems"] == [
+        "volume for FY27Q1 is a %, not the figure itself", "volume for FY27Q2 is a %, not the figure itself"]
     add_company("bajaj", "autos")
     add_revenue("bajaj", "FY27Q1", "standalone", 0.0)
     add_revenue("bajaj", "FY27Q2", "standalone", 500.0)
@@ -161,7 +168,7 @@ def test_same_figure_twice_scales_and_missing_values(toolbox):
         "no figure for price in FY27Q1 (not disclosed or not found)"]
 
 
-def test_crore_volumes_and_scaled_mt_are_refused(toolbox):
+def test_crore_volumes_are_refused(toolbox):
     add_company("indiacem", "cement")
     prices = [figure("indiacem", "FY27Q1", "price", 5000.0, "Rs/t"), figure("indiacem", "FY27Q2", "price", 5100.0, "Rs/t")]
     # rupee amounts and bare "in lakh" are both stored as crore by write_claim, so neither can be a volume
@@ -169,13 +176,6 @@ def test_crore_volumes_and_scaled_mt_are_refused(toolbox):
                       figure("indiacem", "FY27Q2", "volume", 2.6, "MT")]
     assert type_b("indiacem", items)["pairs"][0]["problems"] == [
         "volume for FY27Q1 is in crore (an amount in rupees or a bare scale), not a count"]
-    # "lakh MT" is lakh metric tonnes, "MT" alone may be million tonnes
-    items = prices + [figure("indiacem", "FY27Q1", "volume", 25.0, "lakh MT"),
-                      figure("indiacem", "FY27Q2", "volume", 2.6, "MT")]
-    expected = ("units differ between FY27Q1 ({'price': 'rs/t', 'volume': 'mt x100000'}) and FY27Q2 "
-                "({'price': 'rs/t', 'volume': 'mt'})")
-    assert type_b("indiacem", items)["pairs"][0]["problems"] == [expected]
-    assert not compute.units_match({"volume": ""}, {"volume": "mt x100000"})
 
 
 def test_an_odd_year_end_gives_no_day_count(toolbox):
@@ -206,11 +206,10 @@ def test_a_company_can_override_its_sector_revenue_basis(toolbox, monkeypatch):
     assert (result["pairs"][0]["revenue_from"], result["pairs"][0]["revenue_to"]) == (15000.0, None)
 
 
-def test_motorcycles_count_as_units():
-    from equity_research import compute, config
-
+def test_any_word_for_a_vehicle_is_a_count():
     formula = config.SECTOR_FORMULAS["autos"]
-    for unit in ["motorcycles", "motorcycle", "vehicle", "unit"]:
+    for unit in ["motorcycles", "vehicle", "unit", "tractors", "twowheelers", "nos", ""]:
         assert compute.input_problems(formula, {"volume": {"value": 332940.0, "unit": unit}}, "FY27Q1") == []
-    assert compute.input_problems(formula, {"volume": {"value": 1.5, "unit": "mt"}}, "FY27Q1") == [
-        "volume for FY27Q1 is in mt, not a count of units"]
+    for unit in ["t", "rs", "rs/t"]:
+        assert compute.input_problems(formula, {"volume": {"value": 1.5, "unit": unit}}, "FY27Q1") == [
+            f"volume for FY27Q1 is in {unit}, not a count of vehicles"]

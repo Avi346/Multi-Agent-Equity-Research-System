@@ -54,9 +54,11 @@ def make_agent(companies: list[str], run_id: int, budget: int, name: str = "sing
     calls_by_company = {}
     for company in companies:
         toolboxes[company] = make_tools(company, run_id, budget)
+        toolboxes[company]["companies"] = companies
         calls_by_company[company] = 0
     return {"run_id": run_id, "name": name, "tools": tools, "companies": list(toolboxes), "toolboxes": toolboxes, "calls_left": budget,
-            "calls_by_company": calls_by_company, "finished": False, "closing": False, "free_turns": 0, "summary": "", "error": ""}
+            "calls_by_company": calls_by_company, "finished": False, "closing": False, "free_turns": 0, "last_calls": [], "summary": "",
+            "error": ""}
 
 
 def parse_arguments(arguments) -> dict | None:
@@ -104,6 +106,7 @@ def run_single_tool(agent: dict, name: str, arguments) -> str:
     # the toolbox works on the shared count, so its reading reserve and budget messages follow the whole budget
     toolbox["calls_left"] = agent["calls_left"]
     toolbox["finished"] = agent["finished"]
+    toolbox["closing"] = agent["closing"]
     result = run_tool(toolbox, name, args)
     if name != "finish":
         agent["calls_by_company"][company] += agent["calls_left"] - toolbox["calls_left"]
@@ -129,7 +132,7 @@ def single_agent_notes(agent: dict) -> str:
 
 def compacted(messages: list[dict], agent: dict) -> list[dict]:
     first_toolbox = agent["toolboxes"][agent["companies"][0]]
-    shorter = agents.compact(messages, first_toolbox)
+    shorter = agents.compact(messages, first_toolbox, len(agent["companies"]))
     if shorter is messages:
         return messages
     # the investigator's notes cover one company; the single agent's notes cover all of them
@@ -148,8 +151,10 @@ def run_single_agent(agent: dict, system_prompt: str) -> list[dict]:
     specs = single_agent_specs(agent["companies"], agent["tools"])
     messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": agents.START_MESSAGE}]
     trace = []
-    # the same stopping rules as the investigator: budget, free turns, one closing turn
-    turns_left = agent["calls_left"] + agents.MAX_FREE_TURNS + 6
+    # the same stopping rules as the investigator: budget, free turns, one closing turn.
+    # each investigator has its free turns for one company, so an agent for several companies gets them for each
+    free_turns_allowed = agents.MAX_FREE_TURNS * len(agent["companies"])
+    turns_left = agent["calls_left"] + free_turns_allowed + 6
     while turns_left > 0:
         turns_left -= 1
         messages = compacted(messages, agent)
@@ -171,26 +176,32 @@ def run_single_agent(agent: dict, system_prompt: str) -> list[dict]:
             close(agent, messages, trace)
             continue
         calls_before = agent["calls_left"]
+        calls = agents.turn_calls(message)
+        repeated = calls == agent["last_calls"]
+        agent["last_calls"] = calls
         for call in message["tool_calls"]:
             name = call["function"]["name"]
             result = run_single_tool(agent, name, call["function"]["arguments"])
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
             trace.append({"step": "tool", "name": name, "arguments": call["function"]["arguments"],
                           "result": result})
-        if agent["calls_left"] == calls_before and not agent["finished"]:
+        if (agent["calls_left"] == calls_before or repeated) and not agent["finished"]:
             agent["free_turns"] += 1
         if agent["finished"] or agent["closing"]:
             break
-        if agent["calls_left"] <= 0 or agent["free_turns"] >= agents.MAX_FREE_TURNS:
+        if agent["calls_left"] <= 0 or agent["free_turns"] >= free_turns_allowed:
             close(agent, messages, trace)
     return trace
 
 
-def single_agent_prompt(question: str, companies: list[str], periods: list[str], total_budget: int,
+def single_agent_prompt(question: str, agent: dict, periods: list[str], total_budget: int,
                         question_type: str | None) -> str:
+    # the same head start our investigators get, for every company at once
+    starts = []
+    for company, toolbox in agent["toolboxes"].items():
+        starts.append(f"### {company}\n\n{agents.head_start(toolbox, periods, question_type)}")
     prompt = SINGLE_AGENT_PROMPT.read_text(encoding="utf-8")
-    values = {"{question}": question, "{periods}": ", ".join(periods),
-              "{documents}": agents.documents_text(agents.documents_by_company(companies)),
+    values = {"{question}": question, "{periods}": ", ".join(periods), "{start}": "\n\n".join(starts),
               "{total_budget}": str(total_budget)}
     for placeholder, value in values.items():
         prompt = prompt.replace(placeholder, value)
@@ -216,7 +227,7 @@ def dispute_disagreed(company: str, run_id: int) -> None:
 def verify_one(company: str, run_id: int, retry_disagreed: bool) -> list[dict]:
     # the same checks as our system's company job: verifier, one retry of disagreed claims, verifier again
     problems = []
-    verification, crash = graph.guarded(verifier.verify_company, company, run_id, None, "verifier")
+    verification, crash = graph.guarded(verifier.verify_company, company, run_id, "verifier")
     if crash:
         problems.append({"company": company, "round": 1, "stage": "verifier", "error": first_line(crash)})
     elif verification["error"]:
@@ -297,7 +308,12 @@ def run_with_pages(system: str, agent: dict, question: str, periods: list[str], 
         for company in agent["companies"]:
             pages = rag.retrieve_for_company(company, periods, queries)
             given[company] = give_pages(agent, company, pages, "rag")
-            blocks.append(f"### {company}\n\n{rag.pages_text(pages)}")
+            # the retrieval went through every filing of these periods, so it counts as RAG's search of them;
+            # without this RAG could never say that a figure is not disclosed
+            for period in rag.normal_periods(company, periods):
+                agent["toolboxes"][company]["searched"].append((None, period))
+            known = "\n\n".join(agents.on_file(company, periods, question_type))
+            blocks.append(f"### {company}\n\n{known}\n\n{rag.pages_text(pages)}")
         note = "A search over each company's filings for these periods found the pages below."
         step = {"step": "retrieval", "queries": queries, "pages": given}
     else:
@@ -472,7 +488,7 @@ def run_baseline(system: str, question: str, companies: list[str], periods: list
             return result
         if system == "single_agent":
             agent = make_agent(companies, run_id, total_budget)
-            trace = run_single_agent(agent, single_agent_prompt(question, companies, periods, total_budget,
+            trace = run_single_agent(agent, single_agent_prompt(question, agent, periods, total_budget,
                                                                 question_type))
         else:
             agent = make_agent(companies, run_id, total_budget, system, RAG_TOOLS)

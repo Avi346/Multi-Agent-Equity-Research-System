@@ -9,11 +9,18 @@ from sqlmodel import select
 
 from equity_research import config, db, llm
 from equity_research.db import Claim, Document, Run, XbrlFact
+from equity_research.normalise import to_period
 from equity_research.tool_specs import specs_for
 from equity_research.tools import (
     CLAIM_KINDS,
+    company_fy_end,
     compute,
+    documents_period,
+    find_pages,
+    found_line,
+    list_documents,
     make_tools,
+    open_figures,
     pages_read_text,
     run_tool,
     unanswered_questions,
@@ -33,6 +40,8 @@ HARD_LIMIT_CHARS = 60000
 KEEP_FULL_RESULTS = 2
 # turns that cost no tool call (a refused read, a rejected finish) are allowed only a few times
 MAX_FREE_TURNS = 3
+# the verifier saves about one answer per turn, so its closing gets a turn per question and a few for corrections
+SPARE_CLOSING_TURNS = 2
 START_MESSAGE = "Start the investigation."
 MAX_TASKS_PER_COMPANY = 6
 MIN_COMPANY_BUDGET = 5
@@ -45,6 +54,7 @@ SAVING_TOOLS = ["write_claim", "answer", "revise_claim", "recompute_claim", "kee
 # the retry budget is set by code, like the verifier's: enough to read two pages and decide, per claim
 RETRY_BASE_CALLS = 2
 RETRY_CALLS_PER_CLAIM = 3
+HEAD_START_PAGES = 3
 RETRY_SKILLS = ["reading_results_tables", "units_and_periods", "standalone_vs_consolidated"]
 MAX_FOLLOW_UP_ROUNDS = 2
 
@@ -148,12 +158,111 @@ def load_skills(question_type: str | None) -> str:
     return skill_texts(SKILLS_BY_TYPE[question_type])
 
 
-def investigator_prompt(company: str, tasks: list[str], question_type: str | None = None) -> str:
+def filing_periods(toolbox: dict, periods: list[str]) -> list[str]:
+    # newest first: its filings usually show the older quarter beside it
+    found = []
+    for period in reversed(periods):
+        period = documents_period(toolbox, period)
+        if period not in found:
+            found.append(period)
+    return found
+
+
+def first_searches(toolbox: dict, periods: list[str], question_type: str | None) -> list[str]:
+    queries = []
+    if question_type == "A":
+        queries = config.ONE_OFF_SEARCHES
+    if question_type == "B":
+        with db.get_session() as session:
+            document = session.exec(select(Document).where(Document.company == toolbox["company"])).first()
+        if document is not None:
+            queries = config.SECTOR_SEARCHES.get(document.sector, [])
+    lines = []
+    for query in queries:
+        for period in filing_periods(toolbox, periods):
+            for doc_type in ["results", "presentation"]:
+                for page in find_pages(toolbox, query, [doc_type], period, HEAD_START_PAGES):
+                    line = "- " + found_line(page, query)
+                    if line not in lines:
+                        lines.append(line)
+    return lines
+
+
+def exceptional_totals(company: str, periods: list[str]) -> str:
+    with db.get_session() as session:
+        basis, _ = company_values(session, company, "net_profit", periods, "consolidated")
+        parts = []
+        for period in periods:
+            value = xbrl_value(session, company, "exceptional_items", period, basis)
+            if value is not None:
+                parts.append(f"{period}: {value:,.2f}")
+    if not parts:
+        return ""
+    return (f"The exceptional items line, {basis}, in crore (a minus sign lowered profit): {'; '.join(parts)}. Find "
+            "what each total that is not zero is made of, then look for one-time items outside this line.")
+
+
+def older_quarters(company: str, periods: list[str]) -> list[str]:
+    # an older quarter has no filings here. Asked only for the quarter, readers of all systems saved the newer value
+    with db.get_session() as session:
+        filed = session.exec(select(Document.period).where(Document.company == company)).all()
+    notes = []
+    for period in periods:
+        asked = to_period(period, company_fy_end(company))
+        later = documents_period({"company": company}, period)
+        if asked not in filed and later in filed:
+            notes.append(f"{asked} has no filings here. The {later} filings print its figures as the same quarter last "
+                         f"year. For {asked}, save that figure and not the {later} one beside it.")
+    return notes
+
+
+def on_file(company: str, periods: list[str], question_type: str | None) -> list[str]:
+    parts = older_quarters(company, periods)
+    if question_type is not None:
+        parts.append("Revenue, net profit and the exceptional items total of every quarter are already on file from "
+                     "the structured filings, and code uses them. Do not look for them or save them.")
+    if question_type == "A":
+        totals = exceptional_totals(company, periods)
+        if totals:
+            parts.append(totals)
+    return parts
+
+
+def head_start(toolbox: dict, periods: list[str], question_type: str | None) -> str:
+    # code does the look-ups every run needs, so the agent's calls go to reading and saving
+    parts = [f"Documents of {toolbox['company']}:\n{list_documents(toolbox)}"]
+    parts += on_file(toolbox["company"], periods, question_type)
+    lines = first_searches(toolbox, periods, question_type)
+    if lines:
+        parts.append("A first search found these pages. Snippets can cut a table or chart, so open a page before "
+                     "saving from it:\n" + "\n".join(lines))
+    return "\n\n".join(parts)
+
+
+def earlier_findings(company: str, run_id: int) -> str:
+    # a follow-up round goes on from what the earlier rounds saved instead of finding it again
+    with db.get_session() as session:
+        claims = session.exec(select(Claim).where(Claim.run_id == run_id, Claim.company == company,
+                                                  Claim.status != "superseded").order_by(Claim.id)).all()
+    lines = []
+    for claim in claims:
+        line = f"{claim_line(claim)} (doc {claim.document_id} page {claim.page})"
+        if claim.status != "verified" and claim.verifier_note:
+            line += f"; check: {claim.verifier_note}"
+        lines.append(line)
+    if not lines:
+        return ""
+    return ("Saved in earlier rounds. Do not save a verified claim again; look for what is missing:\n"
+            + "\n".join(lines))
+
+
+def investigator_prompt(company: str, tasks: list[str], question_type: str | None = None, start: str = "") -> str:
     template = (config.ROOT_DIR / "prompts" / "investigator.md").read_text(encoding="utf-8")
     task_lines = []
     for number, task in enumerate(tasks, start=1):
         task_lines.append(f"{number}. {task}")
     prompt = template.replace("{company}", company).replace("{tasks}", "\n".join(task_lines))
+    prompt = prompt.replace("{start}", start)
     return prompt + "\n\n# Guides\n\n" + load_skills(question_type)
 
 
@@ -212,17 +321,20 @@ def last_claim_position(messages: list[dict]) -> int:
     return last
 
 
-def compact(messages: list[dict], toolbox: dict) -> list[dict]:
-    if history_chars(messages) <= COMPACT_AT_CHARS:
+def compact(messages: list[dict], toolbox: dict, companies: int = 1) -> list[dict]:
+    # the system prompt is never shortened, and it is longer for an agent with more companies
+    size = history_chars(messages[1:])
+    # the limits are per company: an agent that reads for several may hold as much as one reader for each of them
+    if size <= COMPACT_AT_CHARS * companies:
         return messages
     tool_positions = []
     for position, message in enumerate(messages):
         if message["role"] == "tool" and len(message["content"]) > 300:
             tool_positions.append(position)
-    recent = tool_positions[-KEEP_FULL_RESULTS:]
+    recent = tool_positions[-KEEP_FULL_RESULTS * companies:]
     # pages read since the last saved claim are probably about to be quoted, so keep them unless the
     # history is far too long
-    keep_unsaved = history_chars(messages) <= HARD_LIMIT_CHARS
+    keep_unsaved = size <= HARD_LIMIT_CHARS * companies
     since_last_claim = last_claim_position(messages)
     compacted = []
     for position, message in enumerate(messages):
@@ -255,6 +367,13 @@ def is_empty(message: dict) -> bool:
     return "tool_calls" not in message and message["content"].strip() == ""
 
 
+def turn_calls(message: dict) -> list[tuple]:
+    calls = []
+    for call in message["tool_calls"]:
+        calls.append((call["function"]["name"], call["function"]["arguments"]))
+    return calls
+
+
 def llm_step(state: InvestigatorState) -> dict:
     toolbox = state["toolbox"]
     if toolbox["role"] == "verifier":
@@ -262,9 +381,14 @@ def llm_step(state: InvestigatorState) -> dict:
     else:
         provider, model = config.MAIN_MODEL
     messages = compact(state["messages"], toolbox)
+    must_call = None
+    if toolbox["closing"] and has_open_questions(toolbox):
+        # told to stop reading, the verifier asked for the same refused page again and again and answered nothing
+        must_call = "answer"
     try:
-        reply = llm.call_llm(provider, model, messages, tools=specs_for(toolbox["role"]),
-                             run_id=str(toolbox["run_id"]), agent=f"{toolbox['role']}:{toolbox['company']}")
+        reply = llm.call_llm(provider, model, messages, tools=specs_for(toolbox["role"]), must_call=must_call,
+                             repeat_id=toolbox["repeat_id"], run_id=str(toolbox["run_id"]),
+                             agent=f"{toolbox['role']}:{toolbox['company']}")
     except openai.APIError as error:
         # the provider gave up after all retries: stop this agent but keep its claims and trace
         toolbox["error"] = f"{type(error).__name__}: {error}"
@@ -281,6 +405,11 @@ def llm_step(state: InvestigatorState) -> dict:
 def tool_step(state: InvestigatorState) -> dict:
     toolbox = state["toolbox"]
     calls_before = toolbox["calls_left"]
+    calls = turn_calls(state["messages"][-1])
+    # the same calls as the turn before bring nothing new, so they count as a refused turn: RAG once sent the same
+    # three saves 63 times. The verifier keeps its own limits
+    repeated = toolbox["role"] != "verifier" and calls == toolbox["last_calls"]
+    toolbox["last_calls"] = calls
     new_messages = []
     new_steps = []
     for call in state["messages"][-1]["tool_calls"]:
@@ -289,29 +418,70 @@ def tool_step(state: InvestigatorState) -> dict:
         new_messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
         new_steps.append({"step": "tool", "name": name, "arguments": call["function"]["arguments"],
                           "result": result})
-    if toolbox["calls_left"] == calls_before and not toolbox["finished"]:
+    if (toolbox["calls_left"] == calls_before or repeated) and not toolbox["finished"]:
         toolbox["free_turns"] += 1
     return {"messages": state["messages"] + new_messages, "trace": state["trace"] + new_steps}
 
 
+def has_open_questions(toolbox: dict) -> bool:
+    return toolbox["role"] == "verifier" and bool(unanswered_questions(toolbox))
+
+
+def can_continue(toolbox: dict) -> bool:
+    return toolbox["calls_left"] > 0 and toolbox["free_turns"] < MAX_FREE_TURNS
+
+
+def after_closing_turn(toolbox: dict) -> str:
+    # counted in turns, not in saved answers: an answer refused for a bad quote needs a turn to be fixed
+    if has_open_questions(toolbox) and toolbox["closing_turns"] < len(toolbox["questions"]) + SPARE_CLOSING_TURNS:
+        return "closing"
+    return END
+
+
 def after_llm(state: InvestigatorState) -> str:
-    if state["toolbox"]["error"]:
+    toolbox = state["toolbox"]
+    if toolbox["error"]:
         return END
     if "tool_calls" in state["messages"][-1]:
         return "tools"
     # a reply without tool calls gets one last turn to call finish
-    if state["toolbox"]["closing"]:
-        return END
+    if toolbox["closing"]:
+        return after_closing_turn(toolbox)
+    if has_open_questions(toolbox) and can_continue(toolbox):
+        return "reminder"
     return "closing"
+
+
+def open_questions_text(toolbox: dict) -> str:
+    lines = []
+    for number in unanswered_questions(toolbox):
+        lines.append(toolbox["question_texts"].get(number, f"{number}."))
+    return "\n".join(lines)
+
+
+def reminder_step(state: InvestigatorState) -> dict:
+    # an empty reply, or answers written as text, ended verifier runs that still had calls left
+    toolbox = state["toolbox"]
+    toolbox["free_turns"] += 1
+    text = ("Your last reply called no tool, so nothing from it was saved. These questions have no answer yet:\n"
+            f"{open_questions_text(toolbox)}\nCall answer for each one you have found, or keep looking with your tools.")
+    message = {"role": "user", "content": text}
+    return {"messages": state["messages"] + [message], "trace": state["trace"] + [{"step": "reminder"}]}
 
 
 def closing_step(state: InvestigatorState) -> dict:
     toolbox = state["toolbox"]
     toolbox["closing"] = True
     text = "Stop working now and call finish with your summary."
-    if toolbox["role"] == "verifier" and unanswered_questions(toolbox):
-        text = ("Stop reading now. In this last turn, call answer for every question that has no answer yet "
-                "(found false if you did not find it), then call finish.")
+    if has_open_questions(toolbox):
+        # asked for all of them at once, the verifier gave the same answer again and again and left the others open
+        still_open = unanswered_questions(toolbox)
+        number = still_open[toolbox["closing_turns"] % len(still_open)]
+        question = toolbox["question_texts"].get(number, f"{number}.")
+        text = (f"Stop reading now and answer question {number}, which has no answer yet:\n{question}\n"
+                f"Call answer with question {number}: the value and the quote from a page you read, or found false "
+                "if you did not find it.")
+    toolbox["closing_turns"] += 1
     message = {"role": "user", "content": text}
     return {"messages": state["messages"] + [message], "trace": state["trace"] + [{"step": "closing"}]}
 
@@ -320,10 +490,10 @@ def after_tools(state: InvestigatorState) -> str:
     toolbox = state["toolbox"]
     if toolbox["finished"]:
         return END
-    # the closing turn is the last one, whatever the agent did in it
+    # an investigator's closing turn is its last one; a verifier may go on to its other open questions
     if toolbox["closing"]:
-        return END
-    if toolbox["calls_left"] > 0 and toolbox["free_turns"] < MAX_FREE_TURNS:
+        return after_closing_turn(toolbox)
+    if can_continue(toolbox):
         return "llm"
     return "closing"
 
@@ -333,8 +503,10 @@ def build_investigator():
     graph.add_node("llm", llm_step)
     graph.add_node("tools", tool_step)
     graph.add_node("closing", closing_step)
+    graph.add_node("reminder", reminder_step)
     graph.add_edge(START, "llm")
     graph.add_edge("closing", "llm")
+    graph.add_edge("reminder", "llm")
     graph.add_conditional_edges("llm", after_llm)
     graph.add_conditional_edges("tools", after_tools)
     # no checkpoints inside an agent: a stopped company job starts again from a clean slate,
@@ -361,6 +533,8 @@ def run_agent(toolbox: dict, system_prompt: str, budget: int) -> list[dict]:
     messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": START_MESSAGE}]
     # each turn is an llm step and a tool step; turns are capped by the budget plus the free turns
     limit = 2 * (budget + MAX_FREE_TURNS) + 12
+    # a verifier's closing turn is three steps: the message, the reply and its tool calls
+    limit += 3 * (len(toolbox["questions"]) + SPARE_CLOSING_TURNS)
     final = build_investigator().invoke({"toolbox": toolbox, "messages": messages, "trace": []},
                                         {"recursion_limit": limit})
     return final["trace"]
@@ -369,7 +543,16 @@ def run_agent(toolbox: dict, system_prompt: str, budget: int) -> list[dict]:
 def investigator(company: str, tasks: list[str], run_id: int, budget: int = 20,
                  question_type: str | None = None, round_number: int = 1) -> dict:
     toolbox = make_tools(company, run_id, budget, round_number=round_number)
-    trace = run_agent(toolbox, investigator_prompt(company, tasks, question_type), budget)
+    with db.get_session() as session:
+        run = session.get(Run, run_id)
+        periods = []
+        if run is not None:
+            periods = run.periods
+    start = head_start(toolbox, periods, question_type)
+    earlier = earlier_findings(company, run_id)
+    if earlier:
+        start += "\n\n" + earlier
+    trace = run_agent(toolbox, investigator_prompt(company, tasks, question_type, start), budget)
     trace_path = save_trace(run_id, trace_name(company, round_number), trace)
     return {"summary": toolbox["summary"], "calls_used": budget - toolbox["calls_left"],
             "finished": toolbox["finished"], "error": toolbox["error"], "trace_path": trace_path}
@@ -477,13 +660,16 @@ def parse_plan(text: str | None) -> dict | None:
     end = text.rfind("}")
     if start == -1 or end < start:
         return None
-    try:
-        plan = json.loads(text[start:end + 1])
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(plan, dict):
-        return None
-    return plan
+    # a long reply sometimes lacks its last closing brace, and a whole follow-up round was lost over it.
+    # Only one is added: a reply that was cut off in the middle lacks more and is still refused
+    for missing in ["", "}"]:
+        try:
+            plan = json.loads(text[start:end + 1] + missing)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(plan, dict):
+            return plan
+    return None
 
 
 def is_list_of_strings(value) -> bool:
@@ -723,11 +909,20 @@ def validate_review(review: dict | None, available: dict, budget_left: int, lead
     return errors
 
 
+def finish_errors(review: dict | None, unverified: list[str]) -> list[str]:
+    # the supervisor finished with calls left and called figures verified that were not
+    if review is None or review.get("decision") != "finish" or not unverified:
+        return []
+    missing = "; ".join(unverified)
+    return [f"You cannot finish yet: calls are left, and nothing verified is saved for {missing}. Send a follow-up."]
+
+
 def supervisor_review(question: str, companies: list[str], periods: list[str], run_id: int, summary: str,
                       budget_left: int, rounds_left: int, question_type: str | None = None) -> dict:
     available = documents_by_company(companies)
     with db.get_session() as session:
         leads = session.get(Run, run_id).leads
+    unverified = open_figures(run_id, companies, verified_only=True)
     provider, model = config.MAIN_MODEL
     messages = [{"role": "system", "content": review_prompt(question, available, periods, summary, budget_left,
                                                             rounds_left, question_type)},
@@ -740,7 +935,7 @@ def supervisor_review(question: str, companies: list[str], periods: list[str], r
             # the rounds so far are saved and checked; a review that cannot be had ends the run instead of failing it
             return {"decision": "finish", "reason": f"review failed: {type(error).__name__}: {error}"}
         review = parse_plan(reply["content"])
-        errors = validate_review(review, available, budget_left, leads)
+        errors = validate_review(review, available, budget_left, leads) + finish_errors(review, unverified)
         if not errors:
             return review
         feedback = ("The decision was rejected:\n- " + "\n- ".join(errors)

@@ -1,0 +1,128 @@
+{"id": "P001", "error": "wrong_year", "company": "mm", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 326}
+{"id": "P028", "error": "none", "company": "mm", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 326}
+{"id": "P035", "error": "none", "company": "mm", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 326}
+{"id": "P043", "error": "wrong_year", "company": "mm", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 326}
+{"id": "P051", "error": "wrong_basis", "company": "mm", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 326}
+{"id": "P078", "error": "wrong_year", "company": "mm", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 326}
+{"id": "P080", "error": "unit_scale", "company": "mm", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 326}
+{"id": "P085", "error": "wrong_year", "company": "mm", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 326}
+{"id": "P092", "error": "wrong_year", "company": "mm", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 326}
+{"id": "P119", "error": "none", "company": "mm", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 326}
+{"id": "P162", "error": "none", "company": "mm", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 326}
+{"id": "P002", "error": "wrong_basis", "company": "fortis", "status": "disagreed", "verifier_value": 489.45, "note": "the verifier found 489.45 crore (doc 186 page 6, column 'Revenue from operations')", "run_id": 328}
+{"id": "P023", "error": "wrong_basis", "company": "fortis", "status": "disagreed", "verifier_value": 24.98, "note": "the verifier found 24.98 crore (doc 183 page 33, column 'Net profit / (loss) for the period')", "run_id": 328}
+{"id": "P026", "error": "wrong_column", "company": "fortis", "status": "disagreed", "verifier_value": 28.4, "note": "the verifier found 28.4 crore (doc 180 page 6, column 'Net profit / (loss) for the period')", "run_id": 328}
+{"id": "P066", "error": "unit_scale", "company": "fortis", "status": "disagreed", "verifier_value": 272.8, "note": "the verifier found 272.8 crore (doc 186 page 23, column 'Net profit / (loss) for the period')", "run_id": 328}
+{"id": "P082", "error": "wrong_column", "company": "fortis", "status": "disagreed", "verifier_value": 460.73, "note": "the verifier found 460.73 crore (doc 183 page 33, column 'Revenue from operations')", "run_id": 328}
+{"id": "P084", "error": "none", "company": "fortis", "status": "verified", "verifier_value": 9.53, "note": "the verifier found 9.53 crore (doc 186 page 23, column 'Exceptional gain/(loss)')", "run_id": 328}
+{"id": "P105", "error": "none", "company": "fortis", "status": "verified", "verifier_value": 442.93, "note": "the verifier found 442.93 crore (doc 180 page 6, column 'Revenue from operations')", "run_id": 328}
+{"id": "P114", "error": "wrong_basis", "company": "fortis", "status": "disagreed", "verifier_value": -45.91, "note": "the verifier found -45.91 crore (doc 180 page 27, column 'Net exceptional gain / (loss)')", "run_id": 328}
+{"id": "P122", "error": "none", "company": "fortis", "status": "verified", "verifier_value": -45.91, "note": "the verifier found -45.91 crore (doc 180 page 27, column 'Net exceptional gain / (loss)')", "run_id": 328}
+{"id": "P132", "error": "none", "company": "fortis", "status": "verified", "verifier_value": 2364.67, "note": "the verifier found 2364.67 crore (doc 183 page 10, column 'Revenue from operations')", "run_id": 328}
+{"id": "P153", "error": "none", "company": "fortis", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 328}
+{"id": "P158", "error": "none", "company": "fortis", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 328}
+{"id": "P003", "error": "unit_scale", "company": "tmpv", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 329}
+{"id": "P014", "error": "none", "company": "tmpv", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 329}
+{"id": "P030", "error": "wrong_basis", "company": "tmpv", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 329}
+{"id": "P052", "error": "unit_scale", "company": "tmpv", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 329}
+{"id": "P057", "error": "wrong_year", "company": "tmpv", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 329}
+{"id": "P063", "error": "none", "company": "tmpv", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 329}
+{"id": "P072", "error": "wrong_basis", "company": "tmpv", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 329}
+{"id": "P086", "error": "wrong_basis", "company": "tmpv", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 329}
+{"id": "P089", "error": "wrong_column", "company": "tmpv", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 329}
+{"id": "P110", "error": "wrong_column", "company": "tmpv", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 329}
+{"id": "P115", "error": "unit_scale", "company": "tmpv", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 329}
+{"id": "P157", "error": "none", "company": "tmpv", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 329}
+{"id": "P005", "error": "wrong_column", "company": "ultratech", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 330}
+{"id": "P038", "error": "unit_scale", "company": "ultratech", "status": "disagreed", "verifier_value": 1331.78, "note": "the verifier found 1331.78 crore (doc 23 page 14, column 'Nine column table with Three Months Ended 30/09/2026 as first column')", "run_id": 330}
+{"id": "P079", "error": "wrong_basis", "company": "ultratech", "status": "disagreed", "verifier_value": 1331.78, "note": "the verifier found 1331.78 crore (doc 23 page 14, column 'Nine column table with Three Months Ended 30/09/2026 as first column')", "run_id": 330}
+{"id": "P087", "error": "unit_scale", "company": "ultratech", "status": "disagreed", "verifier_value": 1510.97, "note": "the verifier found 1510.97 crore (doc 14 page 14, column 'Three Months Ended 31/12/2025 (Unaudited)')", "run_id": 330}
+{"id": "P101", "error": "unit_scale", "company": "ultratech", "status": "disagreed", "verifier_value": 2598.64, "note": "the verifier found 2598.64 crore (doc 17 page 21, column 'Three Months Ended 31/03/2026 (Audited)')", "run_id": 330}
+{"id": "P112", "error": "none", "company": "ultratech", "status": "verified", "verifier_value": 23295.07, "note": "the verifier found 23295.07 crore (doc 23 page 7, column 'Three Months Ended 30/09/2026')", "run_id": 330}
+{"id": "P133", "error": "none", "company": "ultratech", "status": "verified", "verifier_value": 2603.72, "note": "the verifier found 2603.72 crore (doc 20 page 6, column 'Three Months Ended 30/06/2026')", "run_id": 330}
+{"id": "P144", "error": "none", "company": "ultratech", "status": "verified", "verifier_value": 24648.2, "note": "the verifier found 24648.2 crore (doc 20 page 6, column 'Three Months Ended 30/06/2026')", "run_id": 330}
+{"id": "P155", "error": "none", "company": "ultratech", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 330}
+{"id": "P007", "error": "none", "company": "eicher", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 331}
+{"id": "P019", "error": "wrong_column", "company": "eicher", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 331}
+{"id": "P049", "error": "none", "company": "eicher", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 331}
+{"id": "P077", "error": "none", "company": "eicher", "status": "verified", "verifier_value": 1236.33, "note": "the verifier found 1236.33 crore (doc 118 page 5, column '9. Profit for the year / period (7-8)')", "run_id": 331}
+{"id": "P106", "error": "wrong_year", "company": "eicher", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 331}
+{"id": "P113", "error": "wrong_year", "company": "eicher", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 331}
+{"id": "P124", "error": "none", "company": "eicher", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 331}
+{"id": "P128", "error": "none", "company": "eicher", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 331}
+{"id": "P138", "error": "none", "company": "eicher", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 331}
+{"id": "P008", "error": "wrong_year", "company": "jklakshmi", "status": "disagreed", "verifier_value": 169.81, "note": "the verifier found 169.81 crore (doc 43 page 11, column 'Net Profit / (Loss) after Tax (8-9)')", "run_id": 332}
+{"id": "P064", "error": "wrong_year", "company": "jklakshmi", "status": "disagreed", "verifier_value": 82.33, "note": "the verifier found 82.33 crore (doc 49 page 2, column 'Net Profit / (Loss) after Tax (8-9)')", "run_id": 332}
+{"id": "P071", "error": "wrong_year", "company": "jklakshmi", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 332}
+{"id": "P091", "error": "none", "company": "jklakshmi", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 332}
+{"id": "P131", "error": "none", "company": "jklakshmi", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 332}
+{"id": "P140", "error": "none", "company": "jklakshmi", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 332}
+{"id": "P142", "error": "none", "company": "jklakshmi", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 332}
+{"id": "P009", "error": "wrong_basis", "company": "nuvoco", "status": "disagreed", "verifier_value": 3306.75, "note": "the verifier found 3306.75 crore (doc 69 page 8)", "run_id": 334}
+{"id": "P050", "error": "wrong_year", "company": "nuvoco", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 334}
+{"id": "P056", "error": "none", "company": "nuvoco", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 334}
+{"id": "P058", "error": "wrong_basis", "company": "nuvoco", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 334}
+{"id": "P094", "error": "unit_scale", "company": "nuvoco", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 334}
+{"id": "P103", "error": "wrong_column", "company": "nuvoco", "status": "disagreed", "verifier_value": 3306.75, "note": "the verifier found 3306.75 crore (doc 69 page 8)", "run_id": 334}
+{"id": "P117", "error": "wrong_column", "company": "nuvoco", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 334}
+{"id": "P134", "error": "none", "company": "nuvoco", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 334}
+{"id": "P161", "error": "none", "company": "nuvoco", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 334}
+{"id": "P010", "error": "unit_scale", "company": "maxhealth", "status": "disagreed", "verifier_value": 2142.89, "note": "the verifier found 2142.89 crore (doc 170 page 8, column 'Revenue from operations')", "run_id": 336}
+{"id": "P017", "error": "unit_scale", "company": "maxhealth", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 336}
+{"id": "P033", "error": "wrong_column", "company": "maxhealth", "status": "disagreed", "verifier_value": 300.92, "note": "the verifier found 300.92 crore (doc 167 page 5, column 'Profit for the period/year')", "run_id": 336}
+{"id": "P040", "error": "wrong_column", "company": "maxhealth", "status": "disagreed", "verifier_value": 2569.21, "note": "the verifier found 2569.21 crore (doc 176 page 6, column 'Revenue from operations')", "run_id": 336}
+{"id": "P044", "error": "wrong_basis", "company": "maxhealth", "status": "disagreed", "verifier_value": 710.91, "note": "the verifier found 710.91 crore (doc 167 page 9, column 'Revenue from operations')", "run_id": 336}
+{"id": "P130", "error": "none", "company": "maxhealth", "status": "verified", "verifier_value": 2366.17, "note": "the verifier found 2366.17 crore (doc 173 page 6, column 'Revenue from operations')", "run_id": 336}
+{"id": "P145", "error": "none", "company": "maxhealth", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 336}
+{"id": "P149", "error": "none", "company": "maxhealth", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 336}
+{"id": "P150", "error": "none", "company": "maxhealth", "status": "verified", "verifier_value": 414.45, "note": "the verifier found 414.45 crore (doc 176 page 6, column 'Profit for the period/year')", "run_id": 336}
+{"id": "P159", "error": "none", "company": "maxhealth", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 336}
+{"id": "P016", "error": "wrong_basis", "company": "kims", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 337}
+{"id": "P021", "error": "none", "company": "kims", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 337}
+{"id": "P045", "error": "unit_scale", "company": "kims", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 337}
+{"id": "P065", "error": "wrong_basis", "company": "kims", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 337}
+{"id": "P108", "error": "unit_scale", "company": "kims", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 337}
+{"id": "P123", "error": "none", "company": "kims", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 337}
+{"id": "P126", "error": "none", "company": "kims", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 337}
+{"id": "P135", "error": "none", "company": "kims", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 337}
+{"id": "P139", "error": "none", "company": "kims", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 337}
+{"id": "P012", "error": "wrong_column", "company": "tvsmotor", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 338}
+{"id": "P022", "error": "wrong_year", "company": "tvsmotor", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 338}
+{"id": "P075", "error": "wrong_column", "company": "tvsmotor", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 338}
+{"id": "P096", "error": "wrong_column", "company": "tvsmotor", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 338}
+{"id": "P137", "error": "none", "company": "tvsmotor", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 338}
+{"id": "P015", "error": "wrong_year", "company": "rainbow", "status": "disagreed", "verifier_value": 53.805, "note": "the verifier found 53.805 crore (doc 212 page 8, column '30 June 2025')", "run_id": 340}
+{"id": "P024", "error": "unit_scale", "company": "rainbow", "status": "disagreed", "verifier_value": 78.218, "note": "the verifier found 78.218 crore (doc 212 page 8, column '31 March 2026')", "run_id": 340}
+{"id": "P047", "error": "wrong_column", "company": "rainbow", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 340}
+{"id": "P070", "error": "none", "company": "rainbow", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 340}
+{"id": "P121", "error": "none", "company": "rainbow", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 340}
+{"id": "P125", "error": "none", "company": "rainbow", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 340}
+{"id": "P136", "error": "none", "company": "rainbow", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 340}
+{"id": "P141", "error": "none", "company": "rainbow", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 340}
+{"id": "P147", "error": "none", "company": "rainbow", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 340}
+{"id": "P160", "error": "none", "company": "rainbow", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 340}
+{"id": "P029", "error": "wrong_year", "company": "dalmia", "status": "disagreed", "verifier_value": 0.0, "note": "the verifier found 0.0 crore (doc 53 page 6, column 'Exceptional item (refer note 3)')", "run_id": 341}
+{"id": "P031", "error": "unit_scale", "company": "dalmia", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 341}
+{"id": "P054", "error": "wrong_column", "company": "dalmia", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 341}
+{"id": "P073", "error": "unit_scale", "company": "dalmia", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 341}
+{"id": "P099", "error": "wrong_year", "company": "dalmia", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 341}
+{"id": "P107", "error": "wrong_basis", "company": "dalmia", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 341}
+{"id": "P127", "error": "none", "company": "dalmia", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 341}
+{"id": "P129", "error": "none", "company": "dalmia", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 341}
+{"id": "P148", "error": "none", "company": "dalmia", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 341}
+{"id": "P151", "error": "none", "company": "dalmia", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 341}
+{"id": "P156", "error": "none", "company": "dalmia", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 341}
+{"id": "P036", "error": "wrong_year", "company": "maruti", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 344}
+{"id": "P059", "error": "unit_scale", "company": "maruti", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 344}
+{"id": "P061", "error": "wrong_column", "company": "maruti", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 344}
+{"id": "P068", "error": "wrong_column", "company": "maruti", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 344}
+{"id": "P093", "error": "wrong_basis", "company": "maruti", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 344}
+{"id": "P098", "error": "none", "company": "maruti", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 344}
+{"id": "P120", "error": "none", "company": "maruti", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 344}
+{"id": "P143", "error": "none", "company": "maruti", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 344}
+{"id": "P146", "error": "none", "company": "maruti", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 344}
+{"id": "P154", "error": "none", "company": "maruti", "status": "unconfirmed", "verifier_value": null, "note": "the verifier gave no answer", "run_id": 344}
+{"id": "P037", "error": "wrong_basis", "company": "medanta", "status": "disagreed", "verifier_value": 940.165, "note": "the verifier found 940.165 crore (doc 219 page 5, column 'Quarter ended 31 December 2025')", "run_id": 345}
+{"id": "P042", "error": "none", "company": "medanta", "status": "verified", "verifier_value": 940.165, "note": "the verifier found 940.165 crore (doc 219 page 5, column 'Quarter ended 31 December 2025')", "run_id": 345}
+{"id": "P152", "error": "none", "company": "medanta", "status": "verified", "verifier_value": 1159.047, "note": "the verifier found 1159.047 crore (doc 222 page 14, column 'Quarter ended 31 March 2026')", "run_id": 345}
+{"id": "P100", "error": "wrong_basis", "company": "jkcement", "status": "disagreed", "verifier_value": 3866.12, "note": "the verifier found 3866.12 crore (doc 33 page 5, column 'Three Months Ended 30.06.2026 Unaudited')", "run_id": 346}

@@ -10,6 +10,9 @@ def spec(name: str, description: str, properties: dict, required: list[str]) -> 
 TEXT = {"type": "string"}
 INTEGER = {"type": "integer"}
 NUMBER = {"type": "number"}
+PRINTED_PERIOD = {"type": "string", "description": "The period printed over or beside this value on the page, copied "
+                  "with its length and its date, such as 'Quarter ended 30.09.2026', 'Half year ended 30.09.2026' or "
+                  "'H1 FY27'. Write 'none' if the page prints no period for it."}
 
 TOOL_SPECS = [
     spec("list_documents", "List this company's documents with their ids, types, periods and page counts.", {}, []),
@@ -34,10 +37,10 @@ TOOL_SPECS = [
     spec("write_claim", "Save a fact you found. The quote must be copied exactly from the cited page, and a "
          "numeric value must appear in the quote as written. Use not_disclosed when the filings do not say.",
          {"kind": {"type": "string", "enum": ["numeric", "range", "categorical", "quote", "not_disclosed"]},
-          "statement": TEXT, "metric_label": TEXT, "period": TEXT, "basis": TEXT,
+          "statement": TEXT, "metric_label": TEXT, "period": TEXT, "printed_period": PRINTED_PERIOD, "basis": TEXT,
           "document_id": INTEGER, "page": INTEGER, "quote": TEXT,
           "value": NUMBER, "value_low": NUMBER, "value_high": NUMBER, "unit": TEXT, "label": TEXT},
-         ["kind", "statement", "metric_label", "period"]),
+         ["kind", "statement", "metric_label", "period", "printed_period"]),
     spec("run_python", "Run Python for an analysis that needs more than one calculation. Your code gets a dict "
          "called inputs and must set result to one number. Each input must be a saved claim ('claim 12') or a "
          "checked XBRL fact ('xbrl revenue FY27Q2 consolidated'). No network or files. The result is saved as a "
@@ -50,9 +53,9 @@ TOOL_SPECS = [
          "a numeric value must appear in it as written.",
          {"claim_id": INTEGER,
           "kind": {"type": "string", "enum": ["numeric", "range", "categorical", "quote", "not_disclosed"]},
-          "statement": TEXT, "document_id": INTEGER, "page": INTEGER, "quote": TEXT, "value": NUMBER,
-          "value_low": NUMBER, "value_high": NUMBER, "unit": TEXT, "label": TEXT},
-         ["claim_id", "kind", "statement"]),
+          "statement": TEXT, "printed_period": PRINTED_PERIOD, "document_id": INTEGER, "page": INTEGER,
+          "quote": TEXT, "value": NUMBER, "value_low": NUMBER, "value_high": NUMBER, "unit": TEXT, "label": TEXT},
+         ["claim_id", "kind", "statement", "printed_period"]),
     spec("recompute_claim", "Run the code of a computed claim again on corrected inputs, and save the result in "
          "place of the old claim. Same rules as run_python: inputs are saved claims or checked XBRL facts, and "
          "the code sets result to one number.",
@@ -67,11 +70,11 @@ TOOL_SPECS = [
     spec("answer", "Answer one of your questions with what you found. The quote must be copied exactly from "
          "the cited page, and the value must appear in it as written. Give value_low and value_high instead of "
          "value if the filing gives a range. If the filings do not give it, set found to false.",
-         {"question": INTEGER, "found": {"type": "boolean"}, "value": NUMBER, "value_low": NUMBER,
+         {"question": INTEGER, "found": {"type": "boolean"}, "printed_period": PRINTED_PERIOD,
+          "value": NUMBER, "value_low": NUMBER,
           "value_high": NUMBER, "label": TEXT, "unit": TEXT, "document_id": INTEGER, "page": INTEGER,
-          "quote": {"type": "string", "description": "One continuous passage copied exactly from the page, with nothing added and no parts joined with '...'."},
-          "column": {"type": "string", "description": "The column heading you read the value from."}},
-         ["question", "found"]),
+          "quote": {"type": "string", "description": "One continuous passage copied exactly from the page, with nothing added and no parts joined with '...'."}},
+         ["question", "found", "printed_period"]),
     spec("finish", "End the investigation with a short summary of what you found. Put no numbers in it; refer "
          "to your claims instead, like 'see claim 3'.", {"summary": TEXT}, ["summary"]),
 ]

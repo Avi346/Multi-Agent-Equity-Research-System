@@ -3,7 +3,7 @@ import json
 from sqlmodel import select
 
 from equity_research import db, llm
-from equity_research.db import Claim, Run
+from equity_research.db import Claim, Document, Run
 from eval import baselines, rag
 
 HERO_CLAIM = {"company": "hero", "kind": "numeric", "statement": "Revenue was 14,687.43 crore",
@@ -90,6 +90,17 @@ def test_retrieval_never_leaves_the_company_or_the_period(toolbox, monkeypatch):
     assert "[doc 1 page 1] results FY27Q2" in rag.pages_text(pages)
 
 
+def test_a_quarter_without_filings_is_looked_up_a_year_later(toolbox, monkeypatch):
+    # nothing is on file for FY26Q2; its figures are the year-ago column of the FY27Q2 filings
+    monkeypatch.setattr(rag, "load_models", fake_models)
+
+    alone = rag.retrieve_for_company("hero", ["FY26Q2"], ["revenue"])
+    both = rag.retrieve_for_company("hero", ["FY26Q2", "FY27Q2"], ["revenue"])
+
+    assert len(alone) == 1 and alone[0]["document_id"] == 1 and alone[0]["period"] == "FY27Q2"
+    assert both == alone
+
+
 def test_rag_has_no_tool_that_reads_pages(toolbox):
     agent = baselines.make_agent(["hero"], run_id=1, budget=5, name="rag", tools=baselines.RAG_TOOLS)
 
@@ -143,6 +154,30 @@ def test_a_rag_run_answers_from_the_retrieved_pages_and_is_verified(toolbox, pro
         claim = session.exec(select(Claim).where(Claim.run_id == run.id)).one()
         assert claim.status == "verified" and claim.found_with == "rag"
         assert run.config["system"] == "rag" and run.status == "done" and run.report
+
+
+def test_rag_can_say_that_a_figure_is_not_disclosed(toolbox, project_dir, monkeypatch):
+    # nothing was retrieved from the presentation, but the retrieval did look through it
+    with db.get_session() as session:
+        session.add(Document(id=9, company="hero", sector="autos", fy_end="March", period="FY27Q2",
+                             doc_type="presentation", path="slides.pdf", num_pages=1))
+        session.commit()
+    replies = rag_replies(0)
+    replies["rag"][0]["tool_calls"] = [tool_call("a", "write_claim", {
+        "company": "hero", "kind": "not_disclosed", "statement": "Units sold are not disclosed.",
+        "metric_label": "units sold", "period": "FY27Q2"})]
+    replies["verifier:hero"][0]["tool_calls"] = [tool_call("v1", "answer", {"question": 1, "found": False})]
+
+    def fake_call_llm(provider, model, messages, agent=None, **kwargs):
+        return replies[agent].pop(0)
+    monkeypatch.setattr(llm, "call_llm", fake_call_llm)
+    monkeypatch.setattr(rag, "load_models", fake_models)
+
+    result = baselines.run_rag_baseline("How many units were sold?", ["hero"], ["FY27Q2"], 24)
+
+    with db.get_session() as session:
+        claim = session.exec(select(Claim).where(Claim.run_id == result["run_id"])).one()
+        assert claim.kind == "not_disclosed"
 
 
 def test_a_disagreed_rag_claim_gets_no_retry_and_is_disputed(toolbox, project_dir, monkeypatch):

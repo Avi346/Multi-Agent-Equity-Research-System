@@ -9,6 +9,8 @@ import openai
 from equity_research import config
 
 _clients = {}
+
+
 def provider_limits() -> dict:
     # how many calls each provider may have open at once
     limits = {}
@@ -35,10 +37,12 @@ def get_client(provider: str) -> openai.OpenAI:
     return _clients[provider]
 
 
-def cache_key(provider, model, messages, tools, temperature, repeat_id, extra_body=None) -> str:
+def cache_key(provider, model, messages, tools, temperature, repeat_id, extra_body=None, must_call=None) -> str:
     data = [provider, model, messages, tools, temperature, repeat_id]
     if extra_body:
         data.append(extra_body)
+    if must_call:
+        data.append({"must_call": must_call})
     text = json.dumps(data, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -53,8 +57,11 @@ def call_llm(
     run_id: str | None = None,
     agent: str | None = None,
     extra_body: dict | None = None,
+    must_call: str | None = None,
 ) -> dict:
-    key = cache_key(provider, model, messages, tools, temperature, repeat_id, extra_body)
+    if extra_body is None and model in config.MODEL_SETTINGS:
+        extra_body = config.MODEL_SETTINGS[model]
+    key = cache_key(provider, model, messages, tools, temperature, repeat_id, extra_body, must_call)
     cache_file = config.CACHE_DIR / "llm" / f"{key}.json"
 
     if cache_file.exists():
@@ -66,6 +73,8 @@ def call_llm(
               "stream": True, "stream_options": {"include_usage": True}}
     if tools:
         kwargs["tools"] = tools
+    if must_call:
+        kwargs["tool_choice"] = {"type": "function", "function": {"name": must_call}}
     if extra_body:
         kwargs["extra_body"] = extra_body
     # a small model can repeat itself without end, and a stream that keeps sending is never stalled
@@ -75,20 +84,25 @@ def call_llm(
     start = time.time()
     with _limits[provider]:
         waited = time.time() - start
-        for attempt in range(config.MAX_RETRIES):
+        limited = 0
+        busy = 0
+        while True:
             try:
                 stream = get_client(provider).chat.completions.create(**kwargs)
                 result, usage = read_stream(stream)
                 break
-            except openai.APIError as error:
-                if not worth_retrying(error) or attempt == config.MAX_RETRIES - 1:
+            except openai.RateLimitError:
+                limited += 1
+                if limited == config.MAX_LIMIT_WAITS:
                     raise
-                if isinstance(error, openai.RateLimitError):
-                    sleep_for = 60
-                else:
-                    sleep_for = SERVER_BUSY_WAIT * (attempt + 1)
-                time.sleep(sleep_for)
-                waited += sleep_for
+                sleep_for = limit_wait(limited)
+            except openai.APIError as error:
+                busy += 1
+                if not worth_retrying(error) or busy == config.MAX_RETRIES:
+                    raise
+                sleep_for = SERVER_BUSY_WAIT * busy
+            time.sleep(sleep_for)
+            waited += sleep_for
 
     cache_file.parent.mkdir(parents=True, exist_ok=True)
     cache_file.write_text(json.dumps({"message": result, "usage": usage}), encoding="utf-8")
@@ -97,8 +111,15 @@ def call_llm(
     return result
 
 
+def limit_wait(times: int) -> int:
+    # a limit per minute is over soon; one that lasts longer is the day's limit, so ask less often
+    if times <= 10:
+        return 60
+    return 15 * 60
+
+
 def worth_retrying(error: openai.APIError) -> bool:
-    if isinstance(error, (openai.RateLimitError, openai.APIConnectionError, openai.InternalServerError)):
+    if isinstance(error, (openai.APIConnectionError, openai.InternalServerError)):
         return True
     # an error sent in the middle of a stream has no status code; other coded errors (400, 401) are our request's fault
     return not isinstance(error, openai.APIStatusError)

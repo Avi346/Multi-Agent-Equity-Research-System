@@ -11,8 +11,9 @@ from equity_research.tools import compute, without_labels
 PROFIT_METRIC = "net_profit"
 PROFIT_BASIS = "consolidated"
 REVENUE_METRIC = "revenue"
-COUNT_UNITS = ["", "units", "unit", "vehicles", "vehicle", "motorcycles", "motorcycle", "nos", "numbers"]
-AMBIGUOUS_UNITS = ["mt"]
+# a wrong unit (lakh for million, a bag for a tonne, a hospital stay for a day) moves a figure further than this,
+# and a company's own volume or price hardly ever does within a year
+MAX_CHANGE = 2
 
 
 def profit_basis(session, company: str, periods: list[str]) -> str:
@@ -65,8 +66,7 @@ def type_a(session, company: str, periods: list[str], items: list[dict]) -> dict
 
 
 def unit_parts(unit: str | None, money: bool = False) -> tuple[int, str]:
-    # "units in lakh" -> (100000, "units"); the scale words are the ones used for money, whose factors are to crore.
-    # A volume in "MT" is left alone: it can mean million tonnes or metric tonnes
+    # "units in lakh" -> (100000, "units"); the scale words are the ones used for money, whose factors are to crore
     words = ""
     if unit is not None:
         words = unit.lower().strip()
@@ -76,7 +76,6 @@ def unit_parts(unit: str | None, money: bool = False) -> tuple[int, str]:
     words = re.sub(r"\bper\s?cent\b|\bpct\b", "%", words).replace(" per ", "/")
     words = re.sub(r"₹|\brs\b|\brupees?\b|\binr\b", "rs", words)
     words = re.sub(r"\btonnes?\b|\btons?\b", "t", words)
-    words = re.sub(r"\bmtpa\b", "mt", words)
     # a price per MT is per metric tonne, and ARPOB is always per day
     words = re.sub(r"/\s*mt\b", "/t", words)
     words = re.sub(r"/\s*day\b", "", words)
@@ -114,25 +113,19 @@ def period_days(period: str, fy_end: str) -> int | None:
 
 def same_figure(first: dict, second: dict) -> bool:
     # 1.53 million and 15.3 lakh differ in the last float digit after scaling
-    return first["unit"] == second["unit"] and abs(first["value"] - second["value"]) <= 1e-9 * abs(first["value"])
+    return abs(first["value"] - second["value"]) <= 1e-9 * abs(first["value"])
 
 
-def units_match(old_units: dict, new_units: dict) -> bool:
-    # a bare scale ("in lakh") leaves no unit word; for a volume it matches the other period's unit, unless that
-    # unit's own scale is unclear (MT). Prices must match exactly
-    for name, old_unit in old_units.items():
-        new_unit = new_units[name]
-        if old_unit == new_unit:
-            continue
-        either_bare = old_unit == "" or new_unit == ""
-        if name != "price" and either_bare and not is_ambiguous(old_unit) and not is_ambiguous(new_unit):
-            continue
-        return False
-    return True
-
-
-def is_ambiguous(unit: str) -> bool:
-    return unit.split(" ")[0] in AMBIGUOUS_UNITS
+def unlikely_changes(old_inputs: dict, new_inputs: dict, old: str, new: str) -> list[str]:
+    # sizes are compared, not unit words: the same beds are written "beds" in one quarter and "census beds" in the next
+    problems = []
+    for name, old_entry in old_inputs.items():
+        smaller = min(old_entry["value"], new_inputs[name]["value"])
+        larger = max(old_entry["value"], new_inputs[name]["value"])
+        if larger > MAX_CHANGE * smaller:
+            problems.append(f"{name} more than doubles or halves between {old} and {new}, so the two figures are "
+                            "probably not in the same unit or not the same measure")
+    return problems
 
 
 def period_inputs(items: list[dict], period: str, names: list[str]) -> tuple[dict, list[str]]:
@@ -150,10 +143,7 @@ def period_inputs(items: list[dict], period: str, names: list[str]) -> tuple[dic
             problems.append(f"{name} for {period} is in crore (an amount in rupees or a bare scale), not a count")
             refused.append(name)
             continue
-        multiplier, unit = unit_parts(item["unit"], name == "price")
-        # "lakh MT" is lakh metric tonnes but "MT" alone is often million tonnes, so the scale stays in the unit
-        if unit in AMBIGUOUS_UNITS and multiplier != 1:
-            unit = f"{unit} x{multiplier}"
+        multiplier, unit = unit_parts(normalise.unit_words(item["unit"], item["value"]), name == "price")
         entry = {"value": item["value"] * multiplier, "unit": unit}
         # the same figure is often saved from two documents; only different figures are a problem
         if name in found and not same_figure(found[name], entry):
@@ -170,12 +160,17 @@ def input_problems(formula: dict, inputs: dict, period: str) -> list[str]:
     for name, entry in inputs.items():
         if entry["value"] <= 0:
             problems.append(f"{name} for {period} is not above zero")
+        # a growth rate is easily picked for the figure itself
+        if name != "occupancy" and "%" in entry["unit"]:
+            problems.append(f"{name} for {period} is a %, not the figure itself")
     occupancy = inputs.get("occupancy")
-    if occupancy is not None and (occupancy["unit"] != "%" or occupancy["value"] > 100):
+    if occupancy is not None and ("%" not in occupancy["unit"] or occupancy["value"] > 100):
         problems.append(f"occupancy for {period} is not a % up to 100")
-    # revenue / units only gives a price per vehicle when the volume is a count
-    if formula["price"] == "revenue_per_unit" and inputs["volume"]["unit"] not in COUNT_UNITS:
-        problems.append(f"volume for {period} is in {inputs['volume']['unit']}, not a count of units")
+    # revenue / units only gives a price per vehicle when the volume is a count; other words name the vehicle
+    if formula["price"] == "revenue_per_unit":
+        unit = inputs["volume"]["unit"]
+        if unit == "t" or unit.startswith("rs"):
+            problems.append(f"volume for {period} is in {unit}, not a count of vehicles")
     return problems
 
 
@@ -196,14 +191,13 @@ def price_of(formula: dict, inputs: dict, volume: float, revenue: float | None) 
 
 
 def period_side(formula: dict, items: list[dict], period: str, revenue: float | None, days: int | None) -> dict:
-    side = {"volume": None, "price": None, "volume_unit": "", "price_unit": "", "units": {}}
+    side = {"volume": None, "price": None, "volume_unit": "", "price_unit": "", "inputs": {}}
     inputs, side["problems"] = period_inputs(items, period, list(formula["inputs"]))
     if not side["problems"]:
         side["problems"] = input_problems(formula, inputs, period)
     if side["problems"]:
         return side
-    for name, entry in inputs.items():
-        side["units"][name] = entry["unit"]
+    side["inputs"] = inputs
     side["volume"], side["volume_unit"] = volume_of(formula, inputs, days)
     if side["volume"] is None:
         side["problems"].append(f"cannot count the days in {period}")
@@ -224,8 +218,8 @@ def type_b_pair(revenues: dict, old_side: dict, new_side: dict, old: str, new: s
         row["volume_unit"] = old_side["volume_unit"]
     if revenues[old] is not None and revenues[new] is not None and revenues[old] > 0:
         row["revenue_change_pct"] = compute("pct_change", revenues[old], revenues[new])
-    if not row["problems"] and not units_match(old_side["units"], new_side["units"]):
-        row["problems"].append(f"units differ between {old} ({old_side['units']}) and {new} ({new_side['units']})")
+    if not row["problems"]:
+        row["problems"] = unlikely_changes(old_side["inputs"], new_side["inputs"], old, new)
     if row["problems"]:
         return row
     v0, v1, p0, p1 = old_side["volume"], new_side["volume"], old_side["price"], new_side["price"]

@@ -18,6 +18,11 @@ def make_claim(value, unit: str | None, precision: int | None = None, **extra) -
 def test_numbers_match_across_scales():
     assert grade.numbers_match(3.896, "million tonnes", 3, 38.96, "Lac Tonnes", False)
     assert grade.numbers_match(7.6, "million tonnes", 1, 7.6, "MnT", False)
+    assert grade.numbers_match(7.6, "MT", 1, 7.6, "MnT", False)
+    assert grade.numbers_match(76.0, "lakh MT", 1, 7.6, "MT", False)
+    assert not grade.numbers_match(7.6, "lakh MT", 1, 7.6, "MT", False)
+    assert grade.numbers_match(7.6, "million tonnes per annum", 1, 7.6, "MnT", False)
+    assert grade.numbers_match(1868.0, "Nos. in '000", 0, 18.68, "lakh units", False)
     assert grade.numbers_match(4495, "Rs per tonne", 0, 4495, "Rs./MT", False)
     assert grade.numbers_match(4843, "Rs./MT of Cement", 0, 4843, "Rs./MT", False)
     assert grade.numbers_match(6632.4, "INR Crs", 1, 6632.42, "crore", True)
@@ -32,9 +37,12 @@ def test_numbers_match_uses_less_precise_figure():
     assert not grade.numbers_match(4495.6, "Rs/T", 1, 4495, "Rs/T", False)
 
 
-def test_numbers_match_rejects_other_unit_words():
+def test_numbers_match_ignores_unit_words_but_not_a_percentage():
     assert not grade.numbers_match(72, "beds", 0, 72, "%", False)
     assert grade.numbers_match(332940, "vehicles", 0, 332940, "units", False)
+    assert grade.numbers_match(1063, "census beds", 0, 1063, "beds", False)
+    assert grade.numbers_match(59.6, "percent", 1, 59.6, "%", False)
+    assert not grade.numbers_match(16.91, "units", 2, 16.91, "lakh units", False)
 
 
 def test_number_label_uses_alternatives_and_derived_value():
@@ -302,6 +310,9 @@ def test_item_of_picks_one_item():
     assert grade.item_of("Occupied beds") == "occupied_beds"
     assert grade.item_of("Census beds") == "beds"
     assert grade.item_of("Exceptional items") == "one_off"
+    assert grade.item_of("No. of vehicles sold") == "volume"
+    assert grade.item_of("Total sales (in numbers)") == "volume"
+    assert grade.item_of("Average selling price of vehicles sold") == "price"
     assert grade.item_of("Net profit") is None
     # a price refusal is not a volume refusal
     label = make_label("volume", None, "t")

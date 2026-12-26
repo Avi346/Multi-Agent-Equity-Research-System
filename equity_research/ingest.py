@@ -19,7 +19,7 @@ def load_pages(document: Document) -> list[Page]:
                 document_id=document.id,
                 page_number=number,
                 text=text,
-                tables_md=layout_rows(page),
+                tables_md=layout_rows(page, is_slide=document.doc_type == "presentation"),
                 near_empty=len(text) < NEAR_EMPTY_CHARS,
             ))
     return pages

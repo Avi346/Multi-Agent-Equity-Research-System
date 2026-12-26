@@ -33,14 +33,21 @@ PROVIDERS = {
     },
 }
 
-# v1 ran on Kimi K3.1 Pro with a Nemotron 3 Ultra verifier; from 2026-12-19 NVIDIA stopped answering both.
-# On dev companies the free NVIDIA models (qwen4 35B, nemotron lightning) could not save claims as main model.
+# the main model plans, reads and writes; the verifier is a different model, so the two do not share mistakes
 MAIN_MODEL = ("gemini", "gemini-3.5-flash-lite")
 VERIFIER_MODEL = ("nvidia", "nvidia/nemotron-3.5-lightning-30b-a3b")
 SMALL_MODEL = ("groq", "openai/gpt-oss-20b")
 VISION_MODEL = ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b")
 
+# sent with every call to a model that gets no settings of its own; with thinking on, the main model takes
+# minutes over a single tool call
+MODEL_SETTINGS = {
+    "nvidia/nemotron-3.5-super-vl-120b-a12b": {"chat_template_kwargs": {"enable_thinking": False}},
+}
+
+# how often a call is tried again when the provider is busy, and when a rate limit is reached
 MAX_RETRIES = 5
+MAX_LIMIT_WAITS = 5
 
 # free tiers cost nothing, so cost is notional: each model's own published price in US$ per million tokens
 # (input, output), taken on 2026-12-13 from public API price listings, and the rupee rate of early December 2026
@@ -69,5 +76,12 @@ SECTOR_FORMULAS = {
                              "price": "ARPOB, average revenue per occupied bed per day"},
                   "volume": "bed_days", "price": "price"},
 }
+# the searches code runs before an agent starts, in the words the filings of each sector use
+SECTOR_SEARCHES = {
+    "cement": ["cement sales volume", "sales realisation per tonne NSR"],
+    "autos": ["total vehicles sold sales volume units"],
+    "hospitals": ["census beds operational beds", "occupancy rate", "ARPOB average revenue per occupied bed"],
+}
+ONE_OFF_SEARCHES = ["exceptional items", "one-time non-recurring exceptional"]
 # companies whose volumes are on another basis than their sector's default (notes in data/candidates.csv)
 TYPE_B_REVENUE_BASIS = {"ultratech": "standalone", "maruti": "consolidated", "mm": "standalone"}

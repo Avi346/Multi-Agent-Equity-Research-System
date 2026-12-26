@@ -3,12 +3,20 @@ import re
 import openai
 from sqlmodel import select
 
-from equity_research import compute, config, db, llm
-from equity_research.agents import PLAN_ATTEMPTS, is_whole_number, parse_plan
+from equity_research import compute, config, db, llm, normalise
+from equity_research.agents import (
+    PLAN_ATTEMPTS,
+    is_whole_number,
+    parse_plan,
+    xbrl_value,
+)
 from equity_research.db import Claim, Run, XbrlFact
 from equity_research.report import incomplete_names, usable_statuses, value_text
 
 EFFECTS = ["gain", "loss"]
+LINES = ["exceptional", "other"]
+# a filed exceptional items total smaller than this (in crore) cannot change an answer
+SMALL_TOTAL = 1
 
 
 def fill(name: str, values: dict) -> str:
@@ -64,6 +72,8 @@ def item_errors(number: int, item, claims_by_id: dict, bases: dict, periods: lis
     errors = []
     if item.get("effect") not in EFFECTS:
         errors.append(f'{where}: effect must be "gain" or "loss".')
+    if item.get("line") not in LINES:
+        errors.append(f'{where}: line must be "exceptional" or "other".')
     if claim.kind != "numeric" or claim.unit != "crore":
         errors.append(f"{where}: claim {claim_id} is not an amount in crore.")
     # a computed claim (like profit without a gain) is worked out from other claims, so picking it counts twice
@@ -174,8 +184,37 @@ def picked_items(picks: dict, claims_by_id: dict) -> list[dict]:
     for item in picks["one_offs"]:
         claim = claims_by_id[item["claim"]]
         items.append({"claim": claim.id, "company": claim.company, "period": claim.period, "value": claim.value,
-                      "effect": item["effect"]})
+                      "effect": item["effect"], "line": item["line"]})
     return items
+
+
+def use_filed_totals(session, run: Run, items: list[dict], bases: dict) -> list[dict]:
+    # the filed exceptional items total is checked data, so it decides that line's amount; the findings say what
+    # the line is made of and add the one-offs outside it. Without this, one missed item changed the answer.
+    settled = []
+    for company, basis in bases.items():
+        for period in run.periods:
+            total = xbrl_value(session, company, "exceptional_items", period, basis)
+            inside = []
+            for item in items:
+                if item["company"] != company or item["period"] != period:
+                    continue
+                if item["line"] == "exceptional" and total:
+                    inside.append(item)
+                else:
+                    settled.append(item)
+            if not total:
+                continue
+            found = compute.one_off_total(inside, period)
+            if inside and abs(found - total) <= max(0.05, 0.01 * abs(total)):
+                settled += inside
+            elif abs(total) >= SMALL_TOTAL:
+                effect = "gain"
+                if total < 0:
+                    effect = "loss"
+                settled.append({"claim": None, "company": company, "period": period, "value": abs(total),
+                                "effect": effect, "line": "exceptional", "source": "filed total"})
+    return settled
 
 
 def pick_one_offs(run: Run, claims: list[Claim], bases: dict) -> tuple[list[dict], list[str]]:
@@ -224,6 +263,20 @@ def company_inputs(session, companies: list[str]) -> dict:
     return inputs
 
 
+def unit_problem(claim: Claim, name: str) -> str:
+    # the unit shows what a figure is: only a price is money, and only an occupancy rate is a %
+    unit = compute.unit_parts(claim.unit)[1]
+    if name != "price" and claim.unit == "crore":
+        return f"is an amount in crore, not a {name} figure"
+    if name != "price" and unit.startswith("rs"):
+        return f"is an amount in rupees, not a {name} figure"
+    if name != "occupancy" and "%" in unit:
+        return f"is a %, not the {name} itself"
+    if name == "occupancy" and "%" not in unit:
+        return "is not a %, as an occupancy rate is"
+    return ""
+
+
 def figure_item_errors(number: int, item, claims_by_id: dict, inputs: dict, periods: list[str]) -> list[str]:
     where = f"Item {number}"
     if not isinstance(item, dict):
@@ -236,16 +289,19 @@ def figure_item_errors(number: int, item, claims_by_id: dict, inputs: dict, peri
     if not names:
         return [f"{where}: {claim.company} has no volume x price formula, so pick nothing for it."]
     errors = []
-    if item.get("input") not in names:
+    name = item.get("input")
+    if name not in names:
         errors.append(f"{where}: input for {claim.company} must be one of: {', '.join(names)}.")
+    problem = ""
     if claim.kind != "numeric" or claim.value is None:
-        errors.append(f"{where}: claim {claim_id} is not a single figure.")
+        problem = "is not a single figure"
+    elif name in names:
+        problem = unit_problem(claim, name)
+    if problem:
+        errors.append(f"{where}: claim {claim_id} {problem}.")
     # a figure worked out from revenue would be split against revenue again
     if claim.source == "computed":
         errors.append(f"{where}: claim {claim_id} is a calculation, not a figure reported in the filings.")
-    # rupee amounts are stored in crore, and a volume, bed count or occupancy is never one
-    if item.get("input") != "price" and claim.unit == "crore":
-        errors.append(f"{where}: claim {claim_id} is an amount in crore, not a {item.get('input')} figure.")
     if claim.period not in periods:
         errors.append(f"{where}: claim {claim_id} is for {claim.period}, not one of the periods asked about.")
     return errors
@@ -262,39 +318,77 @@ def basis_errors(number: int, claim: Claim, name: str, earlier: list[tuple[Claim
     return []
 
 
-def figure_errors(picks: dict | None, claims_by_id: dict, inputs: dict, periods: list[str]) -> list[str]:
+def repeat_errors(number: int, claim: Claim, name: str, earlier: list[tuple[Claim, str]]) -> list[str]:
+    for other, other_name in earlier:
+        if other.id == claim.id:
+            return [f"Item {number}: claim {claim.id} is picked twice."]
+        if (other.company, other.period, other_name) == (claim.company, claim.period, name):
+            message = (f"Item {number}: {name} for {claim.company} in {claim.period} is already picked; pick one "
+                       "finding for each figure.")
+            return [message]
+    return []
+
+
+def check_figures(picks: dict | None, claims_by_id: dict, inputs: dict, periods: list[str]) -> tuple[list[dict], list[str]]:
+    # the picks that pass every check, and what is wrong with the others
     if picks is None or not isinstance(picks.get("figures"), list):
-        return ['The reply must be JSON with a "figures" list (it may be empty).']
+        return [], ['The reply must be JSON with a "figures" list (it may be empty).']
+    figures = []
     errors = []
-    used_ids = []
-    filled = []
     earlier = []
     for number, item in enumerate(picks["figures"], start=1):
-        problems_found = figure_item_errors(number, item, claims_by_id, inputs, periods)
-        if problems_found:
-            errors += problems_found
+        found = figure_item_errors(number, item, claims_by_id, inputs, periods)
+        if not found:
+            found = basis_errors(number, claims_by_id[item["claim"]], item["input"], earlier)
+        if found:
+            errors += found
             continue
         claim = claims_by_id[item["claim"]]
-        errors += basis_errors(number, claim, item["input"], earlier)
+        # a figure picked twice stays in: if the two differ, the calculator gives that company no answer
+        errors += repeat_errors(number, claim, item["input"], earlier)
         earlier.append((claim, item["input"]))
-        slot = (claim.company, claim.period, item["input"])
-        if claim.id in used_ids:
-            errors.append(f"Item {number}: claim {claim.id} is picked twice.")
-        elif slot in filled:
-            errors.append(f"Item {number}: {item['input']} for {claim.company} in {claim.period} is already "
-                          "picked; pick one finding for each figure.")
-        used_ids.append(claim.id)
-        filled.append(slot)
-    return errors
+        figures.append({"claim": claim.id, "company": claim.company, "period": claim.period, "input": item["input"],
+                        "value": claim.value, "unit": claim.unit, "basis": claim.basis})
+    return figures, errors
 
 
-def picked_figures(picks: dict, claims_by_id: dict) -> list[dict]:
-    items = []
-    for item in picks["figures"]:
-        claim = claims_by_id[item["claim"]]
-        items.append({"claim": claim.id, "company": claim.company, "period": claim.period, "input": item["input"],
-                      "value": claim.value, "unit": claim.unit, "basis": claim.basis})
-    return items
+def picked_places(figures: list[dict]) -> list[tuple]:
+    places = []
+    for figure in figures:
+        place = (figure["company"], figure["period"], figure["input"])
+        if place not in places:
+            places.append(place)
+    return places
+
+
+def findings_for(place: tuple, claims_by_id: dict, inputs: dict, periods: list[str]) -> list[str]:
+    # the findings whose label names this figure and which would pass as a pick for it
+    found = []
+    for claim in claims_by_id.values():
+        if (claim.company, claim.period, normalise.input_of(claim.metric_label)) != place:
+            continue
+        pick = {"claim": claim.id, "input": place[2]}
+        if not figure_item_errors(0, pick, claims_by_id, inputs, periods):
+            found.append(f"claim {claim.id} ({claim.metric_label})")
+    return found
+
+
+def left_out(figures: list[dict], claims_by_id: dict, inputs: dict, periods: list[str]) -> list[str]:
+    # a confirmed figure the lead passes over costs that company its answer. It is asked about it once, and may
+    # leave it out again
+    picked = picked_places(figures)
+    missed = []
+    for company, names in inputs.items():
+        for period in periods:
+            for name in names:
+                if (company, period, name) in picked:
+                    continue
+                found = findings_for((company, period, name), claims_by_id, inputs, periods)
+                if found:
+                    missed.append(f"Nothing is picked as {name} for {company} in {period}, but {', '.join(found)} may be "
+                                  "it. Add it if it fits the rules and is the same measure as in the other period; "
+                                  "otherwise leave it out.")
+    return missed
 
 
 def inputs_text(session, inputs: dict) -> str:
@@ -320,15 +414,20 @@ def pick_figures(session, run: Run, claims: list[Claim], inputs: dict) -> tuple[
                     "{question}": run.question, "{periods}": ", ".join(run.periods),
                     "{inputs}": inputs_text(session, inputs), "{findings}": findings_text(claims)})},
                 {"role": "user", "content": "Pick the figures."}]
-    errors = []
+    best = []
+    best_errors = []
     for attempt in range(PLAN_ATTEMPTS):
         reply = ask(messages, run.id)
-        picks = parse_plan(reply)
-        errors = figure_errors(picks, claims_by_id, inputs, run.periods)
-        if not errors:
-            return picked_figures(picks, claims_by_id), []
-        messages = rejected(messages, reply, errors)
-    return [], errors
+        figures, errors = check_figures(parse_plan(reply), claims_by_id, inputs, run.periods)
+        # a pick that stays wrong is left out on its own, so it costs the other companies nothing
+        if len(picked_places(figures)) >= len(picked_places(best)):
+            best = figures
+            best_errors = errors
+        missed = left_out(figures, claims_by_id, inputs, run.periods)
+        if not errors and not missed:
+            break
+        messages = rejected(messages, reply, errors + missed)
+    return best, best_errors
 
 
 def allowed_values(session, run: Run, claims: list[Claim], results: list[dict]) -> list[float]:
@@ -475,10 +574,12 @@ def pick_and_compute(session, run: Run, claims: list[Claim], question_type: str 
         for company in run.companies:
             bases[company] = compute.profit_basis(session, company, run.periods)
         lead["one_offs"], lead["pick_errors"] = pick_one_offs(run, claims, bases)
+        lead["picked"] = lead["one_offs"]
+        lead["one_offs"] = use_filed_totals(session, run, lead["one_offs"], bases)
     if question_type == "B":
         lead["figures"], lead["pick_errors"] = pick_figures(session, run, claims, company_inputs(session, run.companies))
-    # a rejected pick would read as "no one-offs" or "nothing disclosed", so nothing is worked out from it
-    if lead["pick_errors"]:
+    # without a one-off that was refused, the total would read as smaller than it is
+    if question_type == "A" and lead["pick_errors"]:
         return
     for company in run.companies:
         if question_type == "A":

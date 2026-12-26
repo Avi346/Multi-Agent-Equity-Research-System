@@ -147,6 +147,15 @@ def test_repeat_id_skips_cache(fake):
     assert fake.calls == 2
 
 
+def test_a_reply_can_be_required_to_call_one_tool(fake):
+    tools = [{"type": "function", "function": {"name": "answer"}}]
+    llm.call_llm("groq", "m", MESSAGES, tools=tools)
+    # the free reply is saved already, and must not be used for the required one
+    llm.call_llm("groq", "m", MESSAGES, tools=tools, must_call="answer")
+    assert fake.calls == 2 and "tool_choice" not in fake.requests[0]
+    assert fake.requests[1]["tool_choice"] == {"type": "function", "function": {"name": "answer"}}
+
+
 def test_tool_calls_are_put_together_from_pieces(fake):
     fake.attempts = [[
         chunk(tool_calls=[{"index": 0, "id": "a", "type": "function",
@@ -207,6 +216,23 @@ def test_a_bad_request_is_not_retried(fake):
     with pytest.raises(openai.BadRequestError):
         llm.call_llm("nvidia", "m", MESSAGES)
     assert fake.calls == 1
+
+
+def test_waits_out_a_limit_that_lasts_all_day(fake, monkeypatch):
+    # the day's limit must not use up the tries for a busy provider, nor the other way round
+    monkeypatch.setattr(config, "MAX_LIMIT_WAITS", 110)
+    fake.attempts = [rate_limit()] * 60 + [server_busy()] * 4 + [rate_limit()] * 40
+    assert llm.call_llm("nvidia", "m", MESSAGES)["content"] == "hello"
+    assert fake.calls == 105
+    # ten waits of a minute, then a quarter of an hour each, and the busy provider's own waits
+    assert f'"seconds_rate_limited": {10 * 60 + 90 * 900 + 15 * (1 + 2 + 3 + 4)}' in config.LLM_LOG.read_text()
+
+
+def test_gives_up_when_the_limit_lasts(fake):
+    fake.attempts = [rate_limit()] * config.MAX_LIMIT_WAITS
+    with pytest.raises(openai.RateLimitError):
+        llm.call_llm("nvidia", "m", MESSAGES)
+    assert fake.calls == config.MAX_LIMIT_WAITS
 
 
 def test_gives_up_after_the_last_retry(fake):

@@ -4,15 +4,31 @@ import re
 from sqlmodel import select
 
 from equity_research import config, db, normalise
-from equity_research.agents import run_agent, save_trace
+from equity_research.agents import HEAD_START_PAGES, run_agent, save_trace
 from equity_research.db import Claim, XbrlFact
-from equity_research.tools import close_retried, make_tools, squash, without_labels
+from equity_research.tools import (
+    close_retried,
+    documents_period,
+    find_pages,
+    list_documents,
+    make_tools,
+    open_page,
+    squash,
+    without_labels,
+)
 
-VERIFIER_SKILLS = ["reading_results_tables", "units_and_periods", "standalone_vs_consolidated"]
+# without the operating guide it looked for volumes and prices in the results and rarely found them
+VERIFIER_SKILLS = ["reading_results_tables", "units_and_periods", "standalone_vs_consolidated",
+                   "finding_operating_metrics"]
 # v2: 4 was enough for Kimi, but the smaller verifier spends two calls on the document list and a cover page
 # before it searches, then found reading closed (13 of 36 verifier runs)
-BASE_CALLS = 6
-CALLS_PER_QUESTION = 3
+BASE_CALLS = 8
+CALLS_PER_QUESTION = 4
+# the questions of a run share its calls. Searching for one hard figure used them up and left easy ones unanswered,
+# so a company's questions are checked a few at a time
+QUESTIONS_PER_RUN = 3
+# opening a page stops once the pages shown at the start are longer than this
+START_CHARS = 20000
 ONE_CRORE = 10_000_000
 MONEY_WORDS = ["rs", "inr", "rupee", "rupees"]
 TONNE_WORDS = ["t", "mt", "ton", "tonne"]
@@ -54,7 +70,50 @@ def question_text(number: int, question: dict) -> str:
     return f"{number}. {question['metric']}: {question['period']}, {basis}. Give {wanted}."
 
 
-def verifier_prompt(company: str, questions: dict) -> str:
+def first_look(toolbox: dict, questions: dict) -> str:
+    # searches made from the questions alone, so nothing of the investigator's work can leak in. The pages found
+    # are opened here as well: the verifier often opened only the first of them, then searched in the wrong filings
+    parts = [f"Documents of {toolbox['company']}:\n{list_documents(toolbox)}"]
+    lines = []
+    by_rank = {}
+    for number, question in questions.items():
+        period = documents_period(toolbox, question["period"])
+        places = []
+        for doc_type in ["results", "presentation"]:
+            query = question["metric"]
+            # a results filing has the standalone and the consolidated accounts on different pages. The basis is added
+            # only if the figure's own words are found, or every page with the word "consolidated" would match
+            if doc_type == "results" and question["basis"] and find_pages(toolbox, query, [doc_type], period, 1):
+                query = f"{question['basis']} {query}"
+            pages = find_pages(toolbox, query, [doc_type], period, HEAD_START_PAGES)
+            for rank, page in enumerate(pages):
+                places.append(f"doc {page['document_id']} page {page['page']} ({doc_type})")
+                by_rank.setdefault(rank, []).append((page["document_id"], page["page"]))
+        if places:
+            lines.append(f"- question {number}: {', '.join(places)}")
+    if lines:
+        parts.append("Pages a first search found for each question, best first:\n" + "\n".join(lines))
+    opened = open_best_pages(toolbox, by_rank)
+    if opened:
+        parts.append("The best of these pages, already open for you:\n\n" + "\n\n".join(opened))
+    return "\n\n".join(parts)
+
+
+def open_best_pages(toolbox: dict, by_rank: dict) -> list[str]:
+    # the first page found for every question, always; then the second ones, until the start is long enough
+    opened = []
+    length = 0
+    for rank in sorted(by_rank):
+        for document_id, page in by_rank[rank]:
+            if (document_id, page) in toolbox["pages_read"] or (rank > 0 and length > START_CHARS):
+                continue
+            text = open_page(toolbox, document_id, page)[1]
+            opened.append(text)
+            length += len(text)
+    return opened
+
+
+def verifier_prompt(company: str, questions: dict, start: str = "") -> str:
     template = (config.ROOT_DIR / "prompts" / "verifier.md").read_text(encoding="utf-8")
     lines = []
     for number, question in questions.items():
@@ -63,6 +122,7 @@ def verifier_prompt(company: str, questions: dict) -> str:
     for name in VERIFIER_SKILLS:
         guides.append((config.ROOT_DIR / "skills" / f"{name}.md").read_text(encoding="utf-8").strip())
     prompt = template.replace("{company}", company).replace("{questions}", "\n".join(lines))
+    prompt = prompt.replace("{start}", start)
     return prompt + "\n\n# Guides\n\n" + "\n\n".join(guides)
 
 
@@ -127,10 +187,7 @@ def same_family(a: str, b: str) -> bool:
 
 def in_base_units(value: float, unit: str | None, precision: int | None) -> tuple[float, str, float]:
     # every figure is turned into plain units (rupees, tonnes, units) so that crore, lakh and million compare
-    if unit is None:
-        unit = ""
-    text = unit.lower()
-    text = re.sub(r"\bmnt\b|\bmmt\b", " million tonne ", text)
+    text = normalise.unit_words(unit, value)
     text = re.sub(r"\bcrs\b", " crore ", text)
     step = 0.0
     if precision is not None:
@@ -151,8 +208,9 @@ def values_agree(a: float, a_step: float, b: float, b_step: float) -> bool:
 
 def describe(found: dict) -> str:
     where = f"(doc {found['document_id']} page {found['page']}"
-    if found.get("column"):
-        where += f", column '{found['column']}'"
+    printed = found.get("printed_period")
+    if printed and str(printed).lower() != "none":
+        where += f", under '{printed}'"
     where += ")"
     if found["kind"] == "categorical":
         return f"'{found['label']}' {where}"
@@ -178,6 +236,7 @@ def compare(claim: Claim, found: dict | None) -> tuple[str, str]:
     if found is None:
         return "unconfirmed", "the verifier gave no answer"
     if not found["found"]:
+        # the best pages found for every question were open from the start, so "not found" comes after a look
         if claim.kind == "not_disclosed":
             return "verified", "the verifier did not find it either"
         return "unconfirmed", "the verifier did not find it"
@@ -251,10 +310,29 @@ def save_results(toolbox: dict, claims_for_question: dict) -> dict:
                         claim.verifier_value = found["value_low"]
                     claim.verifier_document_id = found["document_id"]
                     claim.verifier_page = found["page"]
+                if status == "disagreed" and claim.replaces is not None:
+                    original = session.get(Claim, claim.replaces)
+                    if compare(original, found)[0] == "verified":
+                        bring_back(original, claim)
+                        session.add(original)
+                        status = "verified"
                 session.add(claim)
                 counts[status] = counts.get(status, 0) + 1
         session.commit()
     return counts
+
+
+def bring_back(original: Claim, revision: Claim) -> None:
+    # the second check found the figure the retry had replaced. Two looks made without knowing any other answer
+    # now agree on it, while the revision was written after seeing the verifier's first answer
+    second_look = revision.verifier_note
+    original.status = "verified"
+    original.verifier_note = f"{original.verifier_note}; brought back, the second check agrees: {second_look}"
+    original.verifier_value = revision.verifier_value
+    original.verifier_document_id = revision.verifier_document_id
+    original.verifier_page = revision.verifier_page
+    revision.status = "superseded"
+    revision.verifier_note = f"{second_look}; claim {original.id} was brought back"
 
 
 def computed_inputs(claim: Claim) -> dict | None:
@@ -336,7 +414,20 @@ def add_counts(total: dict, more: dict) -> None:
         total[status] = total.get(status, 0) + count
 
 
-def verify_company(company: str, run_id: int, budget: int | None = None, trace_name: str = "verifier") -> dict:
+def question_groups(questions: dict, claims_for_question: dict) -> list[dict]:
+    # each group is numbered from 1, as if its questions were the only ones
+    groups = []
+    for number, question in questions.items():
+        if not groups or len(groups[-1]["questions"]) == QUESTIONS_PER_RUN:
+            groups.append({"questions": {}, "claims": {}})
+        group = groups[-1]
+        place = len(group["questions"]) + 1
+        group["questions"][place] = question
+        group["claims"][place] = claims_for_question[number]
+    return groups
+
+
+def verify_company(company: str, run_id: int, trace_name: str = "verifier", repeat_id: int = 0) -> dict:
     with db.get_session() as session:
         claims = session.exec(select(Claim).where(Claim.run_id == run_id, Claim.company == company,
                                                   Claim.status == "pending")).all()
@@ -345,17 +436,22 @@ def verify_company(company: str, run_id: int, budget: int | None = None, trace_n
     result = {"company": company, "questions": len(questions), "counts": {}, "calls_used": 0, "error": "",
               "trace_path": None}
 
-    if questions:
-        if budget is None:
-            budget = BASE_CALLS + CALLS_PER_QUESTION * len(questions)
+    trace = []
+    for group in question_groups(questions, claims_for_question):
+        budget = BASE_CALLS + CALLS_PER_QUESTION * len(group["questions"])
         toolbox = make_tools(company, run_id, budget, role="verifier")
-        for number, question in questions.items():
+        toolbox["repeat_id"] = repeat_id
+        for number, question in group["questions"].items():
             toolbox["questions"][number] = question["form"]
-        trace = run_agent(toolbox, verifier_prompt(company, questions), budget)
+            toolbox["question_texts"][number] = question_text(number, question)
+            toolbox["question_periods"][number] = question["period"]
+        start = first_look(toolbox, group["questions"])
+        trace += run_agent(toolbox, verifier_prompt(company, group["questions"], start), budget)
         result["trace_path"] = str(save_trace(run_id, f"{company}_{trace_name}", trace))
-        result["calls_used"] = budget - toolbox["calls_left"]
-        result["error"] = toolbox["error"]
-        add_counts(result["counts"], save_results(toolbox, claims_for_question))
+        result["calls_used"] += budget - toolbox["calls_left"]
+        if toolbox["error"]:
+            result["error"] = toolbox["error"]
+        add_counts(result["counts"], save_results(toolbox, group["claims"]))
 
     # after the pdf claims, because computed claims depend on them
     add_counts(result["counts"], check_computed_claims(company, run_id))
@@ -415,5 +511,7 @@ def retry_outcomes(retry: dict) -> list[dict]:
                 new = session.get(Claim, retry["revised"][claim_id])
                 outcome.update({"action": "revised", "new_claim": new.id, "new_value": new.value,
                                 "status": new.status})
+                if old.status == "verified":
+                    outcome.update({"action": "brought back", "status": "verified"})
             outcomes.append(outcome)
     return outcomes

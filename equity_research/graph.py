@@ -120,7 +120,7 @@ def company_step(job: CompanyJob) -> dict:
 
     # verifying inside the same job lets each company start as soon as its own investigator is done;
     # claims saved before an investigator error are still checked
-    result["verification"], crash = guarded(verifier.verify_company, company, run_id, None,
+    result["verification"], crash = guarded(verifier.verify_company, company, run_id,
                                             agents.trace_name("verifier", round_number))
     if crash:
         add_error(result, "verifier", crash)
@@ -142,8 +142,9 @@ def recheck_disagreed(company: str, run_id: int, round_number: int = 1) -> dict 
         return None
     retry = agents.retry_investigator(company, run_id, claim_ids, round_number)
     verifier.settle_retry(retry)
-    retry["verification"] = verifier.verify_company(company, run_id, None,
-                                                    agents.trace_name("reverifier", round_number))
+    # a new repeat_id, or the same questions would be answered with the first look's saved replies
+    retry["verification"] = verifier.verify_company(company, run_id, agents.trace_name("reverifier", round_number),
+                                                    repeat_id=1)
     verifier.mark_disputed(company, run_id)
     retry["outcomes"] = verifier.retry_outcomes(retry)
     return retry

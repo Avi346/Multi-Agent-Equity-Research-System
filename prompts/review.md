@@ -22,7 +22,8 @@ A claim's status says how far it can be trusted: verified (a second reader found
 ## Follow-up tasks
 - Name only the companies that need more work. Each one gets at least {min_budget} calls and at least {calls_per_task} for each task, with 1 to {max_tasks} tasks. The budgets together must not be more than {budget_left}.
 - Write each goal as in round 1: a plain instruction that names the period and, where it matters, the basis. Do not put any numbers in a goal.
-- A follow-up investigator starts fresh, so each goal must say exactly what to find and where to look first.
+- A follow-up investigator sees the claims already saved for its company, so each goal needs only what is still missing, and another place to look for it than last time.
+- Revenue, net profit and the total of the exceptional items line are already on file. Never ask for them.
 - When a task follows an open lead, add "lead" with the lead's number.
 
 ## Answer

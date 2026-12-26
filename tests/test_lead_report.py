@@ -74,14 +74,14 @@ def test_the_one_off_pick_is_checked_by_code(toolbox):
     ids = set_up_run()
     by_id = usable_by_id()
 
-    assert lead.pick_errors({"one_offs": [{"claim": ids["gain"], "effect": "gain"}]}, by_id, BASES, PERIODS) == []
-    picks = {"one_offs": [{"claim": ids["disputed"], "effect": "gain"},
-                          {"claim": ids["margin"], "effect": "gain"},
-                          {"claim": ids["standalone"], "effect": "gain"},
-                          {"claim": ids["old"], "effect": "rise"},
-                          {"claim": ids["gain"], "effect": "gain"},
-                          {"claim": ids["gain"], "effect": "loss"},
-                          {"claim": ids["computed"], "effect": "gain"}]}
+    assert lead.pick_errors({"one_offs": [{"claim": ids["gain"], "effect": "gain", "line": "other"}]}, by_id, BASES, PERIODS) == []
+    picks = {"one_offs": [{"claim": ids["disputed"], "effect": "gain", "line": "other"},
+                          {"claim": ids["margin"], "effect": "gain", "line": "other"},
+                          {"claim": ids["standalone"], "effect": "gain", "line": "other"},
+                          {"claim": ids["old"], "effect": "rise", "line": "other"},
+                          {"claim": ids["gain"], "effect": "gain", "line": "other"},
+                          {"claim": ids["gain"], "effect": "loss", "line": "other"},
+                          {"claim": ids["computed"], "effect": "gain", "line": "other"}]}
     assert lead.pick_errors(picks, by_id, BASES, PERIODS) == [
         f"Item 1: claim {ids['disputed']} is not one of the findings listed.",
         f"Item 2: claim {ids['margin']} is not an amount in crore.",
@@ -98,7 +98,7 @@ def test_one_item_found_twice_cannot_be_picked_twice(toolbox):
     note = add_claim("Exceptional gain explained in the note", -30.0)
     by_id = usable_by_id()
 
-    picks = {"one_offs": [{"claim": ids["gain"], "effect": "gain"}, {"claim": note, "effect": "gain"}]}
+    picks = {"one_offs": [{"claim": ids["gain"], "effect": "gain", "line": "other"}, {"claim": note, "effect": "gain", "line": "other"}]}
     expected = (f"Item 2: claims {ids['gain']} and {note} are both 30.0 crore for hero in FY27Q2, so they are "
                 "the same item; pick it once.")
     assert lead.pick_errors(picks, by_id, BASES, PERIODS) == [expected]
@@ -107,7 +107,7 @@ def test_one_item_found_twice_cannot_be_picked_twice(toolbox):
 def test_the_lead_gets_one_rewrite_then_bad_numbers_are_removed(toolbox, project_dir, monkeypatch):
     ids = set_up_run()
     gain, disputed = ids["gain"], ids["disputed"]
-    replies = ["```json\n" + pick({"claim": gain, "effect": "gain"}) + "\n```",
+    replies = ["```json\n" + pick({"claim": gain, "effect": "gain", "line": "other"}) + "\n```",
                f"Net profit rose 50 crore; one-offs explain 60% of it [claim {gain}], about 45% [claim {disputed}].",
                f"Net profit rose 50 crore; one-offs explain 60% of it [claim {gain}], with 45 crore left [claim {disputed}]."]
     seen = []
@@ -133,7 +133,7 @@ def test_the_lead_gets_one_rewrite_then_bad_numbers_are_removed(toolbox, project
 
 def test_a_pick_rejected_twice_gives_no_shares(toolbox, project_dir, monkeypatch):
     ids = set_up_run()
-    replies = ["Claim 1 looks like a one-off.", pick({"claim": ids["margin"], "effect": "gain"}),
+    replies = ["Claim 1 looks like a one-off.", pick({"claim": ids["margin"], "effect": "gain", "line": "other"}),
                "No figures were settled."]
     monkeypatch.setattr(llm, "call_llm", fake_lead(replies, []))
 
@@ -185,7 +185,7 @@ def test_metrics_count_only_this_run(toolbox):
 
 def test_the_report_lists_findings_disputes_errors_and_the_footer(toolbox, project_dir, monkeypatch):
     ids = set_up_run()
-    replies = [pick({"claim": ids["gain"], "effect": "gain"}), f"Net profit rose 50 crore [claim {ids['gain']}]."]
+    replies = [pick({"claim": ids["gain"], "effect": "gain", "line": "other"}), f"Net profit rose 50 crore [claim {ids['gain']}]."]
     monkeypatch.setattr(llm, "call_llm", fake_lead(replies, []))
     lead.run_lead(1, "A")
     with db.get_session() as session:
@@ -243,8 +243,8 @@ def test_a_total_and_its_items_cannot_both_be_picked(toolbox):
     total = add_claim("Exceptional items", -182.0)
     by_id = usable_by_id()
 
-    picks = {"one_offs": [{"claim": impairment, "effect": "loss"}, {"claim": labour, "effect": "loss"},
-                          {"claim": total, "effect": "loss"}]}
+    picks = {"one_offs": [{"claim": impairment, "effect": "loss", "line": "other"}, {"claim": labour, "effect": "loss", "line": "other"},
+                          {"claim": total, "effect": "loss", "line": "other"}]}
     assert lead.pick_errors(picks, by_id, BASES, PERIODS) == [
         (f"Item 3: claim {total} (182.0 crore) equals the other items for hero in FY27Q2 added up, so it is their "
         "total; pick the items or the total, not both.")]
@@ -260,8 +260,8 @@ def test_a_total_of_a_loss_and_a_gain_is_found(toolbox):
     total = add_claim("Exceptional items, net", 13.25)
     by_id = usable_by_id()
 
-    picks = {"one_offs": [{"claim": provision, "effect": "loss"}, {"claim": sale, "effect": "gain"},
-                          {"claim": total, "effect": "loss"}]}
+    picks = {"one_offs": [{"claim": provision, "effect": "loss", "line": "other"}, {"claim": sale, "effect": "gain", "line": "other"},
+                          {"claim": total, "effect": "loss", "line": "other"}]}
     assert len(lead.pick_errors(picks, by_id, BASES, PERIODS)) == 1
 
 
@@ -285,25 +285,25 @@ def test_a_pick_that_leaves_out_an_exceptional_line_is_asked_again(toolbox, proj
     add_claim("Profit before exceptional items and tax", 500.0, period="FY26Q2")
     add_claim("Exceptional items", 7.0, period="FY26Q2", basis="standalone")
     by_id = usable_by_id()
-    only_gain = {"one_offs": [{"claim": ids["gain"], "effect": "gain"}]}
+    only_gain = {"one_offs": [{"claim": ids["gain"], "effect": "gain", "line": "other"}]}
     assert lead.pick_errors(only_gain, by_id, BASES, PERIODS) == []
     message = (f"Nothing was picked for hero in FY26Q2, but claim {earlier} (Exceptional items - loss/(gain) (net)) "
                "is an exceptional items line for that period. Pick it, or the items inside it.")
     assert lead.missed_line_errors(only_gain, by_id, BASES, PERIODS) == [message]
 
     seen = []
-    replies = [pick({"claim": ids["gain"], "effect": "gain"}),
-               pick({"claim": ids["gain"], "effect": "gain"}, {"claim": earlier, "effect": "loss"}), "Done."]
+    replies = [pick({"claim": ids["gain"], "effect": "gain", "line": "other"}),
+               pick({"claim": ids["gain"], "effect": "gain", "line": "other"}, {"claim": earlier, "effect": "loss", "line": "other"}), "Done."]
     monkeypatch.setattr(llm, "call_llm", fake_lead(replies, seen))
     result = lead.run_lead(1, "A")
-    assert [item["claim"] for item in result["one_offs"]] == [ids["gain"], earlier]
+    assert sorted(item["claim"] for item in result["one_offs"]) == sorted([ids["gain"], earlier])
     assert "Pick it, or the items inside it." in seen[1][-1]["content"]
 
 
 def test_a_retry_that_is_worse_keeps_the_first_valid_pick(toolbox, project_dir, monkeypatch):
     ids = set_up_run()
     add_claim("Exceptional items", 12.0, period="FY26Q2")
-    replies = [pick({"claim": ids["gain"], "effect": "gain"}), pick({"claim": ids["margin"], "effect": "gain"}),
+    replies = [pick({"claim": ids["gain"], "effect": "gain", "line": "other"}), pick({"claim": ids["margin"], "effect": "gain", "line": "other"}),
                "Done."]
     monkeypatch.setattr(llm, "call_llm", fake_lead(replies, []))
     result = lead.run_lead(1, "A")
@@ -315,7 +315,7 @@ def test_an_unconfirmed_finding_is_named_but_never_given_a_figure(toolbox, proje
     ids = set_up_run()
     add_claim("Exceptional gain on sale", 9.53, status="unconfirmed", period="FY26Q2")
     seen = []
-    monkeypatch.setattr(llm, "call_llm", fake_lead([pick({"claim": ids["gain"], "effect": "gain"}), "Done."], seen))
+    monkeypatch.setattr(llm, "call_llm", fake_lead([pick({"claim": ids["gain"], "effect": "gain", "line": "other"}), "Done."], seen))
     lead.run_lead(1, "A")
     report.make_report(1)
     assert ("hero: Exceptional gain on sale for FY26Q2 was found but the check could not confirm it, so it is left "

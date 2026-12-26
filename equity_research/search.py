@@ -7,7 +7,14 @@ B = 0.75
 
 
 def tokenize(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9]+", text.lower())
+    # filings spell the same word two ways ("realization", "realisation"; "volume", "volumes")
+    words = []
+    for word in re.findall(r"[a-z0-9]+", text.lower()):
+        word = word.replace("ization", "isation")
+        if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+            word = word[:-1]
+        words.append(word)
+    return words
 
 
 def build_index(texts: list[str]) -> dict:

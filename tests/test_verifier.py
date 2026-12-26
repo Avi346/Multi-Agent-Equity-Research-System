@@ -1,18 +1,21 @@
 import json
 import re
+from pathlib import Path
 
 import httpx
 import openai
 import pytest
+from conftest import RESULTS_PAGE
 from sqlmodel import select
 
 from equity_research import config, db, llm
-from equity_research.agents import closing_step, notes_so_far
-from equity_research.db import Claim, Page, XbrlFact
+from equity_research.agents import closing_step, notes_so_far, run_agent
+from equity_research.db import Claim, Document, Page, XbrlFact
 from equity_research.tools import make_tools, run_tool
 from equity_research.verifier import (
     check_computed_claims,
     compare,
+    first_look,
     question_text,
     verification_question,
     verify_company,
@@ -52,7 +55,8 @@ def verifier_replies(value):
 
 def fake_llm(replies, seen):
     def call(provider, model, messages, tools=None, **kwargs):
-        seen.append({"model": (provider, model), "messages": list(messages), "tools": tools})
+        seen.append({"model": (provider, model), "messages": list(messages), "tools": tools,
+                     "must_call": kwargs.get("must_call")})
         return replies.pop(0)
     return call
 
@@ -69,15 +73,108 @@ def test_a_wrong_column_claim_is_caught_by_a_blind_verifier(toolbox, project_dir
     assert (claim.verifier_document_id, claim.verifier_page) == (1, 1)
     assert result["counts"] == {"disagreed": 1}
     assert seen[0]["model"] == config.VERIFIER_MODEL
-    # what the verifier is told: no value, statement, quote or page from the claim
+    # what the verifier is told, apart from the filing page itself: no value, statement or quote from the claim
     told = seen[0]["messages"][0]["content"] + seen[0]["messages"][1]["content"]
+    assert RESULTS_PAGE in told
+    told = told.replace(RESULTS_PAGE, "")
     assert "12,500.10" not in told and "12500.1" not in told
     assert WRONG_COLUMN["statement"] not in told and WRONG_COLUMN["quote"] not in told
-    assert "page 1" not in told and "doc 1" not in told
     names = []
     for spec in seen[0]["tools"]:
         names.append(spec["function"]["name"])
     assert sorted(names) == ["answer", "finish", "list_documents", "navigate_tree", "read_page", "search_pages"]
+
+
+def test_an_answer_from_another_periods_column_is_not_saved(toolbox, project_dir, monkeypatch):
+    save_claim(toolbox)
+    replies = verifier_replies(14687.43)
+    replies.insert(1, {"content": "", "tool_calls": [tool_call("w", "answer", {
+        "question": 1, "found": True, "value": 12500.10, "unit": "crore", "document_id": 1, "page": 1,
+        "quote": "Revenue from operations 14,687.43 12,500.10", "printed_period": "Quarter ended 30.06.2026"})]})
+    seen = []
+    monkeypatch.setattr(llm, "call_llm", fake_llm(replies, seen))
+
+    verify_company("hero", run_id=1)
+
+    assert "is FY27Q1, not FY27Q2" in seen[2]["messages"][-1]["content"]
+    # the wrong reading agrees with the wrong claim, so without the check the claim would have been verified
+    assert all_claims()[0].status == "disagreed" and all_claims()[0].verifier_value == 14687.43
+
+
+def test_the_verifier_is_told_the_same_whatever_was_claimed(toolbox, project_dir, monkeypatch):
+    # its first search is made from the question, so another value, page or quote must not change a word of it
+    prompts = []
+    for run_id, value, page in [(1, 12500.10, 1), (2, 9.0, 4)]:
+        with db.get_session() as session:
+            session.add(Claim(run_id=run_id, company="hero", kind="numeric", statement=f"Revenue was {value} crore",
+                              metric_label="Revenue from operations", period="FY27Q2", basis="standalone",
+                              value=value, unit="crore", document_id=page, page=page, quote=f"revenue {value}"))
+            session.commit()
+        seen = []
+        monkeypatch.setattr(llm, "call_llm", fake_llm(verifier_replies(14687.43), seen))
+        verify_company("hero", run_id=run_id)
+        prompts.append(seen[0]["messages"][0]["content"])
+    assert prompts[0] == prompts[1]
+    assert "- question 1: doc 1 page 1 (results)" in prompts[0]
+
+
+def add_slides(*texts):
+    with db.get_session() as session:
+        session.add(Document(id=9, company="hero", sector="autos", fy_end="March", period="FY27Q2",
+                             doc_type="presentation", path="slides.pdf", num_pages=len(texts)))
+        for number, text in enumerate(texts, start=1):
+            session.add(Page(document_id=9, page_number=number, text=text))
+        session.commit()
+
+
+def start_for(*metrics, basis="standalone"):
+    questions = {}
+    for number, metric in enumerate(metrics, start=1):
+        questions[number] = {"company": "hero", "period": "FY27Q2", "basis": basis, "metric": metric,
+                             "form": "figure"}
+    return first_look(make_tools("hero", run_id=1, budget=12, role="verifier"), questions)
+
+
+def test_the_best_page_of_every_question_is_open_at_the_start(toolbox):
+    add_slides("Vehicles sold in the quarter: 64.69 lakh", "Vehicles by state, a map without figures",
+               "Scooter share of the market 8.1%")
+    start = start_for("vehicles sold", "scooter share of vehicles sold")
+    opened = start.split("already open for you:")[1]
+    # the best page of each question comes before anyone's second page, and a page found for both is shown once
+    places = []
+    for page in [f"Doc 1, page 1:\n{RESULTS_PAGE}", "Doc 9, page 1:\nVehicles sold", "Doc 9, page 3:\nScooter share",
+                 "Doc 9, page 2:\nVehicles by state"]:
+        assert opened.count(page) == 1
+        places.append(opened.index(page))
+    assert places == sorted(places)
+    # another company's results have the same words, but they are not this company's pages
+    assert "9,999.00" not in start and "Doc 2" not in start
+
+
+def test_a_long_start_opens_only_the_best_page_of_each_kind(toolbox, monkeypatch):
+    add_slides("Vehicles sold in the quarter: 64.69 lakh", "Vehicles by state, a map without figures")
+    monkeypatch.setattr("equity_research.verifier.START_CHARS", 20)
+    start = start_for("vehicles sold")
+    assert "- question 1: doc 1 page 1 (results), doc 9 page 1 (presentation), doc 9 page 2 (presentation)" in start
+    assert RESULTS_PAGE in start and "Doc 9, page 1:" in start and "Doc 9, page 2:" not in start
+
+
+def test_the_results_page_with_the_asked_basis_comes_first(toolbox):
+    # both statements have the line, and the slide uses the same name for a smaller figure
+    add_slides("Revenue from operations 13,000 crore")
+    with db.get_session() as session:
+        session.add(Page(document_id=1, page_number=2, text=RESULTS_PAGE.replace("standalone", "consolidated")))
+        session.commit()
+    for basis, pages in [("standalone", "doc 1 page 1 (results), doc 1 page 2 (results)"),
+                         ("consolidated", "doc 1 page 2 (results), doc 1 page 1 (results)")]:
+        start = start_for("Revenue from operations", basis=basis)
+        assert f"- question 1: {pages}, doc 9 page 1 (presentation)" in start
+    assert "- question 1: doc 1" in start_for("Revenue from operations", basis=None)
+
+
+def test_a_question_without_any_page_found_starts_with_the_documents_only(toolbox):
+    start = start_for("semiconductor yield")
+    assert "[doc 1] results FY27Q2" in start and "already open" not in start
 
 
 def test_a_correct_claim_is_verified(toolbox, project_dir, monkeypatch):
@@ -170,10 +267,13 @@ def test_a_bare_lakh_answer_is_read_as_the_count_it_sits_beside():
 
 
 SAME_UNIT_WRITTEN_TWO_WAYS = [
-    # (claim value, claim unit, claim precision, found value, found unit), all from v1 runs
+    # (claim value, claim unit, claim precision, found value, found unit)
     (5098.0, "Rs/t", 0, 5098.0, "Rs per tonne"),
     (35.98, "Lakh Tons", 2, 35.98, "Lac Tonnes"),
     (31.58, "million tonnes", 2, 31.58, "MnT"),
+    (27.6, "MTPA", 1, 27.6, "million tonnes per annum"),
+    (2.83, "MT", 2, 2.83, "million tonnes"),
+    (2830000.0, "MT", 0, 2.83, "MnT"),
     (6632.4, "INR Crs", 1, 6632.42, "crore"),
     (0.0202, "crore", 4, 201891.0, "INR"),
     (66687.0, "INR per occupied bed day", 0, 66687.0, "INR"),
@@ -184,6 +284,8 @@ SAME_UNIT_WRITTEN_TWO_WAYS = [
     (1100928.0, "OPD encounters", 0, 1100928.0, "volumes"),
     (1560.0, "Nos. in Q/E '000", 0, 1560.0, "thousand units"),
     (368.0, "kilometres", 0, 368.0, "Kms"),
+    (171.0, "K units", 0, 171000.0, "units"),
+    (1544.0, "Nos. in ‘000", 0, 1544454.0, "units"),
 ]
 
 
@@ -256,6 +358,69 @@ def test_a_provider_failure_leaves_unanswered_claims_pending(toolbox, project_di
 
     assert result["error"].startswith("APIConnectionError")
     assert all_claims()[0].status == "pending"
+
+
+FIGURES = [("Revenue from operations", 14687.43, "crore", "Revenue from operations 14,687.43"),
+           ("Net profit", -1203.50, "crore", "Net profit for the period (1,203.50) 980.00"),
+           ("Basic EPS", 12.50, "Rs", "Basic EPS (Rs) 12.50 10.10"),
+           ("Vehicles sold", 64.69, "lakh units", "Vehicles sold 64.69 lakh units")]
+
+
+def answers_reply(figures):
+    calls = []
+    for number, (_, value, unit, quote) in enumerate(figures, start=1):
+        calls.append(tool_call(f"a{number}", "answer", {"question": number, "found": True, "value": value, "unit": unit,
+                                                        "document_id": 1, "page": 1, "quote": quote}))
+    return {"content": "", "tool_calls": calls}
+
+
+def finish_reply():
+    return {"content": "", "tool_calls": [tool_call("f", "finish", {"summary": "All answered."})]}
+
+
+def save_figures(toolbox):
+    for label, value, unit, quote in FIGURES:
+        save_claim(toolbox, statement=f"{label} as printed", metric_label=label, value=value, unit=unit, quote=quote)
+
+
+def questions_asked(call):
+    return call["messages"][0]["content"].split("## Your questions")[1].split("##")[0].strip().splitlines()
+
+
+def test_questions_are_checked_three_at_a_time(toolbox, project_dir, monkeypatch):
+    save_figures(toolbox)
+    seen = []
+    replies = [answers_reply(FIGURES[:3]), finish_reply(), answers_reply(FIGURES[3:]), finish_reply()]
+    monkeypatch.setattr(llm, "call_llm", fake_llm(replies, seen))
+
+    result = verify_company("hero", run_id=1)
+
+    assert result["questions"] == 4 and result["counts"] == {"verified": 4} and result["calls_used"] == 4
+    first, second = questions_asked(seen[0]), questions_asked(seen[2])
+    assert len(first) == 3 and first[2].startswith("3. Basic EPS")
+    # the fourth question starts a run of its own, with calls of its own
+    assert len(second) == 1 and second[0].startswith("1. Vehicles sold")
+    trace = json.loads(Path(result["trace_path"]).read_text(encoding="utf-8"))
+    assert "Vehicles sold" in str(trace) and "Basic EPS" in str(trace)
+
+
+def test_a_failed_run_leaves_only_its_own_claims_pending(toolbox, project_dir, monkeypatch):
+    save_figures(toolbox)
+    replies = [answers_reply(FIGURES[3:]), finish_reply()]
+
+    def fails_on_the_first_run(provider, model, messages, **kwargs):
+        if "1. Revenue from operations" in messages[0]["content"]:
+            raise openai.APIConnectionError(request=httpx.Request("POST", "https://x"))
+        return replies.pop(0)
+    monkeypatch.setattr(llm, "call_llm", fails_on_the_first_run)
+
+    result = verify_company("hero", run_id=1)
+
+    statuses = []
+    for claim in all_claims():
+        statuses.append(claim.status)
+    assert statuses == ["pending", "pending", "pending", "verified"]
+    assert result["error"].startswith("APIConnectionError") and result["counts"] == {"verified": 1}
 
 
 def test_budget_messages_speak_to_the_verifier(toolbox):
@@ -395,14 +560,72 @@ def test_answers_are_still_taken_after_the_budget_is_used_up(toolbox):
     assert "Budget used up" in run_tool(verifier, "read_page", {"document_id": 1, "page": 1})
 
 
-def test_the_verifiers_closing_turn_asks_for_the_open_answers(toolbox):
+def test_the_verifiers_closing_turns_ask_for_one_open_answer_each(toolbox):
     verifier = make_tools("hero", run_id=1, budget=1, role="verifier")
-    verifier["questions"] = {1: "figure"}
-    message = closing_step({"toolbox": verifier, "messages": [], "trace": []})["messages"][-1]["content"]
-    assert "call answer for every question" in message
+    verifier["questions"] = {1: "figure", 2: "figure", 3: "figure"}
+    verifier["answers"][2] = {"found": False}
+    asked = []
+    for _ in range(3):
+        message = closing_step({"toolbox": verifier, "messages": [], "trace": []})["messages"][-1]["content"]
+        asked.append(message.split(",")[0])
+    # a question that stays open does not keep the others from being asked
+    assert asked == ["Stop reading now and answer question 1", "Stop reading now and answer question 3",
+                     "Stop reading now and answer question 1"]
     investigator = make_tools("hero", run_id=1, budget=1)
     message = closing_step({"toolbox": investigator, "messages": [], "trace": []})["messages"][-1]["content"]
     assert message == "Stop working now and call finish with your summary."
+
+
+def test_a_miscopied_quote_does_not_lose_a_figure_that_is_on_the_page(toolbox):
+    with db.get_session() as session:
+        session.add(Page(document_id=1, page_number=2, text="Sales Realisation\nCement (domestic)\n"
+                         "Q1FY26: 3,770 | Q1FY27: 3,847\nLoss from associates | (45.20) | 12.10"))
+        session.commit()
+    verifier = make_tools("hero", run_id=1, budget=20, role="verifier")
+    verifier["questions"] = {1: "figure"}
+    answer = {"question": 1, "found": True, "value": 3847, "unit": "Rs/t", "document_id": 1, "page": 2,
+              "quote": "Sales Realisation (Rs/t) Q1FY26: 3,770 | Q1FY27: 3,847", "printed_period": "Q1FY27"}
+    assert "Answer to question 1 saved" in run_tool(verifier, "answer", answer)
+    assert verifier["answers"][1]["value"] == 3847
+    # the value itself must still stand on the page that is named, with its sign, in this company's filing
+    for wrong in [{"value": 3850}, {"page": 1}, {"page": 7}, {"document_id": 2, "page": 1, "value": 9999.0},
+                  {"value": 45.20, "quote": "Loss from associates 45.20 crore"}]:
+        assert "Not saved" in run_tool(verifier, "answer", dict(answer, **wrong)), wrong
+
+
+def test_a_full_year_slide_figure_is_no_answer_for_a_quarter(toolbox):
+    with db.get_session() as session:
+        session.add(Page(document_id=1, page_number=2, text="Average Occupancy Rate\nFY25: 65.3% | FY26: 61.2%"))
+        session.commit()
+    verifier = make_tools("hero", run_id=1, budget=20, role="verifier")
+    verifier["questions"] = {1: "figure"}
+    verifier["question_periods"] = {1: "FY26Q4"}
+    answer = {"question": 1, "found": True, "value": 61.2, "unit": "%", "document_id": 1, "page": 2,
+              "quote": "Average Occupancy Rate(2) | 61.2%", "printed_period": "FY26Q4"}
+    assert "'FY26' is FY26, not FY26Q4" in run_tool(verifier, "answer", answer)
+    assert verifier["answers"] == {}
+
+
+def test_the_word_none_counts_as_a_field_left_out(toolbox):
+    verifier = make_tools("hero", run_id=1, budget=20, role="verifier")
+    verifier["questions"] = {1: "figure"}
+    answer = {"question": 1, "found": True, "value": 14687.43, "value_low": "None", "value_high": "None",
+              "label": "None", "unit": "crore", "document_id": 1, "page": 1, "printed_period": "none",
+              "quote": "Revenue from operations 14,687.43"}
+    assert "Answer to question 1 saved" in run_tool(verifier, "answer", answer)
+    assert verifier["answers"][1]["kind"] == "numeric" and verifier["answers"][1]["label"] is None
+    assert "needs unit" in run_tool(verifier, "answer", dict(answer, unit="None"))
+
+
+def test_a_range_with_two_equal_ends_is_one_figure(toolbox):
+    verifier = make_tools("hero", run_id=1, budget=20, role="verifier")
+    verifier["questions"] = {1: "figure"}
+    answer = {"question": 1, "found": True, "value": 14687.43, "value_low": 14687.43, "value_high": 14687.43,
+              "unit": "crore", "document_id": 1, "page": 1, "quote": "Revenue from operations 14,687.43"}
+    for given in [answer, dict(answer, value=None)]:
+        assert "Answer to question 1 saved" in run_tool(verifier, "answer", given)
+        stored = verifier["answers"][1]
+        assert (stored["kind"], stored["value"], stored["value_low"]) == ("numeric", 14687.43, None)
 
 
 def test_each_page_the_verifier_reads_lists_its_open_questions(toolbox):
@@ -446,3 +669,73 @@ def test_the_verifier_opens_only_pages_its_search_found(toolbox):
     assert run_tool(verifier, "read_page", {"document_id": 1, "page": 3}).startswith("Search first")
     assert "Doc 1, page 2" in run_tool(verifier, "read_page", {"document_id": 1, "page": 2})
     assert "Doc 1, page 3" in run_tool(toolbox, "read_page", {"document_id": 1, "page": 3})
+
+
+def run_scripted_verifier(monkeypatch, replies, questions, budget=9):
+    verifier = make_tools("hero", run_id=1, budget=budget, role="verifier")
+    for number in range(1, questions + 1):
+        verifier["questions"][number] = "figure"
+        verifier["question_texts"][number] = f"{number}. Figure {number}: FY27Q2, standalone."
+    seen = []
+    monkeypatch.setattr(llm, "call_llm", fake_llm(replies, seen))
+    trace = run_agent(verifier, "Check the figures.", budget)
+    return verifier, seen, trace
+
+
+def one_call(name, **arguments):
+    return {"content": "", "tool_calls": [tool_call("x", name, arguments)]}
+
+
+def right_answer(number, quote="Revenue from operations 14,687.43"):
+    return one_call("answer", question=number, found=True, value=14687.43, unit="crore", document_id=1, page=1,
+                    quote=quote)
+
+
+def test_a_verifier_out_of_budget_saves_its_answers_one_turn_at_a_time(toolbox, monkeypatch):
+    not_on_the_page = one_call("answer", question=2, found=True, value=99.5, unit="crore", document_id=1, page=1,
+                               quote="Revenue from operations 99.50")
+    replies = [one_call("search_pages", query="Revenue from operations"), right_answer(1), not_on_the_page,
+               right_answer(2), right_answer(3)]
+    verifier, seen, _ = run_scripted_verifier(monkeypatch, replies, questions=3, budget=1)
+    # the refused answer to question 2 does not end the run, and it stops once nothing is open
+    assert sorted(verifier["answers"]) == [1, 2, 3] and replies == []
+    last_message = seen[-1]["messages"][-1]["content"]
+    assert "3. Figure 3: FY27Q2, standalone." in last_message and "2. Figure 2" not in last_message
+
+
+def test_a_verifier_that_never_answers_is_stopped(toolbox, monkeypatch):
+    replies = [{"content": "I am thinking.", "tool_calls": None} for _ in range(40)]
+    verifier, _, _ = run_scripted_verifier(monkeypatch, replies, questions=2)
+    # 1 reply, 3 after reminders, then 2 questions + 2 spare closing turns
+    assert verifier["answers"] == {} and len(replies) == 40 - 8
+    replies = [one_call("read_page", document_id=1, page=9) for _ in range(40)]
+    verifier, _, _ = run_scripted_verifier(monkeypatch, replies, questions=4)
+    assert verifier["answers"] == {} and len(replies) == 40 - 9
+
+
+def test_the_longest_possible_verifier_run_stays_inside_the_step_limit(toolbox, monkeypatch):
+    replies = [{"content": "", "tool_calls": None} for _ in range(3)]
+    replies += [one_call("list_documents") for _ in range(8)] + [one_call("answer", question=99, found=False)] * 40
+    verifier, _, trace = run_scripted_verifier(monkeypatch, replies, questions=4, budget=18)
+    assert verifier["closing_turns"] == 6 and trace[-1]["step"] == "tool"
+
+
+def test_an_empty_or_text_reply_gets_a_reminder_not_the_end(toolbox, monkeypatch):
+    replies = [{"content": "", "tool_calls": None}, one_call("search_pages", query="Revenue from operations"),
+               {"content": "Question 1: 14,687.43 crore.", "tool_calls": None}, right_answer(1),
+               one_call("finish", summary="done")]
+    verifier, seen, trace = run_scripted_verifier(monkeypatch, replies, questions=1)
+    assert verifier["answers"][1]["value"] == 14687.43 and verifier["finished"] and not verifier["closing"]
+    assert [step["step"] for step in trace].count("reminder") == 2
+    assert "nothing from it was saved" in seen[1]["messages"][-1]["content"]
+
+
+def test_told_to_wrap_up_the_verifier_must_answer(toolbox, monkeypatch):
+    replies = [{"content": "I am thinking.", "tool_calls": None} for _ in range(4)]
+    replies.append(one_call("answer", question=1, found=False))
+    verifier, seen, _ = run_scripted_verifier(monkeypatch, replies, questions=1)
+    assert seen[0]["must_call"] is None and seen[-1]["must_call"] == "answer"
+    claim = Claim(kind="not_disclosed", metric_label="Order book", period="FY27Q2")
+    assert compare(claim, verifier["answers"][1])[0] == "verified"
+    claim = Claim(kind="numeric", metric_label="Order book", period="FY27Q2", value=5.0, unit="crore")
+    assert compare(claim, verifier["answers"][1])[0] == "unconfirmed"

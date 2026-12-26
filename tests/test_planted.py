@@ -213,13 +213,13 @@ def test_grouped_pass_sends_four_claims_per_run_and_resumes(planted_db, monkeypa
         return {"error": ""}
 
     monkeypatch.setattr(planted.verifier, "verify_company", fake_verify({}, error="APITimeoutError"))
-    assert planted.run_grouped_pass() == 2
+    assert planted.run_grouped_pass(planted.GROUPED_PATH, planted.CHECKS_PATH) == 2
     assert not planted.GROUPED_PATH.exists()
 
     monkeypatch.setattr(planted.verifier, "verify_company", verify)
-    assert planted.run_grouped_pass() == 0
-    assert sizes == [4, 2]
+    assert planted.run_grouped_pass(planted.GROUPED_PATH, planted.CHECKS_PATH) == 0
+    assert sorted(sizes) == [2, 4]
     found = planted.run_eval.read_jsonl(planted.GROUPED_PATH)
     assert [row["group"] for row in found] == ["acme-0"] * 4 + ["acme-1"] * 2
-    assert planted.run_grouped_pass() == 0
-    assert sizes == [4, 2]
+    assert planted.run_grouped_pass(planted.GROUPED_PATH, planted.CHECKS_PATH) == 0
+    assert sorted(sizes) == [2, 4]

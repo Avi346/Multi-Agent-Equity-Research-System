@@ -119,7 +119,8 @@ def test_a_single_agent_run_is_verified_and_reported_like_ours(toolbox, project_
     result = baselines.run_single_agent_baseline("How did revenue change?", ["hero", "tvsmotor"], ["FY27Q2"], 48)
 
     prompt = seen["single_agent"][0]["messages"][0]["content"]
-    assert "- hero: results (FY27Q2); transcript (FY27Q1)" in prompt and "48 tool calls" in prompt
+    assert "### hero" in prompt and "### tvsmotor" in prompt and "48 tool calls" in prompt
+    assert "[doc 1] results FY27Q2 (1 pages)" in prompt and "[doc 2] results FY27Q2 (1 pages)" in prompt
     assert "# Guides" in prompt and "verifier:hero" not in seen
     assert result["calls_by_company"] == {"hero": 0, "tvsmotor": 2} and result["finished"]
     with db.get_session() as session:
@@ -162,6 +163,61 @@ def test_an_agent_that_stops_calling_tools_gets_one_closing_turn(toolbox, projec
     assert len(calls) == 2 and calls[1] == baselines.CLOSING_MESSAGE and not result["finished"]
 
 
+def test_the_single_agent_gets_the_refused_turns_of_every_company(toolbox, project_dir, monkeypatch):
+    # each of our readers may have three refused turns for its one company
+    refused_claim = dict(TVS_CLAIM, quote="9,999.00")
+    turns = []
+
+    def fake_call_llm(provider, model, messages, agent=None, **kwargs):
+        if agent == "single_agent":
+            turns.append(messages[-1]["content"])
+            return {"content": "", "tool_calls": [tool_call(f"r{len(turns)}", "write_claim", refused_claim)]}
+        return {"content": "Nothing to conclude."}
+    monkeypatch.setattr(llm, "call_llm", fake_call_llm)
+
+    baselines.run_single_agent_baseline("q", ["tvsmotor"], ["FY27Q2"], 24)
+    assert turns.index(baselines.CLOSING_MESSAGE) == 3
+    turns.clear()
+    baselines.run_single_agent_baseline("q", ["hero", "tvsmotor"], ["FY27Q2"], 48)
+    assert turns.index(baselines.CLOSING_MESSAGE) == 6
+
+
+def test_an_agent_that_repeats_its_calls_is_told_to_stop(toolbox, project_dir, monkeypatch):
+    turns = []
+
+    def fake_call_llm(provider, model, messages, agent=None, **kwargs):
+        if agent == "single_agent":
+            turns.append(messages[-1]["content"])
+            return {"content": "", "tool_calls": [tool_call(f"r{len(turns)}", "write_claim", TVS_CLAIM)]}
+        return {"content": "Nothing to conclude."}
+    monkeypatch.setattr(llm, "call_llm", fake_call_llm)
+
+    baselines.run_single_agent_baseline("q", ["tvsmotor"], ["FY27Q2"], 24)
+    # the save, then three turns that repeat it
+    assert turns.index(baselines.CLOSING_MESSAGE) == 4
+
+
+def test_the_single_agent_keeps_as_many_pages_for_each_company_as_our_readers(toolbox):
+    # six pages of about 11,000 characters are more than one reader may hold, but not more than two may
+    messages = [{"role": "system", "content": "prompt"}, {"role": "user", "content": "Start the investigation."}]
+    for number in range(6):
+        messages.append({"role": "assistant", "content": "",
+                         "tool_calls": [tool_call(f"c{number}", "read_page", {"page": number})]})
+        messages.append({"role": "tool", "tool_call_id": f"c{number}", "content": "Revenue 14,687.43 " * 600})
+    one = baselines.make_agent(["hero"], run_id=1, budget=24)
+    two = baselines.make_agent(["hero", "tvsmotor"], run_id=1, budget=48)
+
+    for_one = baselines.compacted(messages, one)
+    for_two = baselines.compacted(messages, two)
+
+    assert "shortened to save space" in for_one[3]["content"] and for_one[-1] == messages[-1]
+    assert for_two[2:] == messages[2:]
+    assert "hero:" in for_two[1]["content"] and "tvsmotor:" in for_two[1]["content"]
+    # past twice the limit the oldest pages go, and the last two results per company stay
+    too_long = baselines.compacted(messages + messages[2:], two)
+    assert "shortened to save space" in too_long[3]["content"] and too_long[-7:] == messages[-7:]
+
+
 def test_an_empty_reply_is_not_sent_back_to_the_provider(toolbox, project_dir, monkeypatch):
     seen = []
 
@@ -194,3 +250,24 @@ def test_a_company_listed_twice_is_refused_before_any_llm_call(toolbox, project_
 
     with pytest.raises(ValueError):
         baselines.run_single_agent_baseline("q", ["hero", "hero"], ["FY27Q2"], 48)
+
+
+def test_the_single_agent_is_held_back_for_any_of_its_companies(toolbox):
+    with db.get_session() as session:
+        run = session.get(Run, 1)
+        run.periods = ["FY27Q2"]
+        run.config = {"question_type": "B"}
+        session.add(run)
+        session.add(Claim(run_id=1, company="hero", kind="numeric", statement="s", metric_label="Vehicles sold",
+                          period="FY27Q2"))
+        session.commit()
+    agent = baselines.make_agent(["hero", "tvsmotor"], run_id=1, budget=20)
+    first = baselines.run_single_tool(agent, "finish", {"summary": "All done."})
+    assert "tvsmotor FY27Q2: vehicles sold" in first and "hero FY27Q2" not in first and not agent["finished"]
+    baselines.run_single_tool(agent, "finish", {"summary": "All done."})
+    assert agent["finished"]
+
+    closing = baselines.make_agent(["hero", "tvsmotor"], run_id=1, budget=20)
+    closing["closing"] = True
+    baselines.run_single_tool(closing, "finish", {"summary": "All done."})
+    assert closing["finished"]

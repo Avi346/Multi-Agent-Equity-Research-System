@@ -3,6 +3,7 @@ import json
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from sqlmodel import select
 
@@ -13,8 +14,14 @@ from eval import grade, run_eval
 CHECKS_PATH = run_eval.RESULTS_DIR / "planted_checks.jsonl"
 VERIFIER_PATH = run_eval.RESULTS_DIR / "planted_verifier.jsonl"
 GROUPED_PATH = run_eval.RESULTS_DIR / "planted_verifier_grouped.jsonl"
+# the same groups again, after the verifier was allowed to save more than one answer while wrapping up
+FIXED_PATH = run_eval.RESULTS_DIR / "planted_verifier_fixed.jsonl"
+# the final version of the code checks and of the verifier
+FINAL_CHECKS_PATH = run_eval.RESULTS_DIR / "planted_checks_final.jsonl"
+FINAL_PATH = run_eval.RESULTS_DIR / "planted_verifier_final.jsonl"
 # real runs give the verifier 2-4 questions per company; all of a company's planted claims at once ran it dry
 GROUP_SIZE = 4
+GROUPS_AT_ONCE = 4
 REVIEW_PATH = run_eval.RESULTS_DIR / "real_errors_review.csv"
 REVIEW_COLUMNS = ["claim_id", "lane", "company", "period", "basis", "metric_label", "value", "unit", "xbrl_value",
                   "status", "page", "quote", "is_error"]
@@ -95,14 +102,14 @@ def done_companies(path) -> list[str]:
     return companies
 
 
-def run_checks() -> None:
+def run_checks(path) -> None:
     # code only, no model calls: which layer of write_claim stops each planted claim
-    done = done_companies(CHECKS_PATH)
+    done = done_companies(path)
     for company, rows in planted_by_company().items():
         if company in done:
             continue
         _, results = check_company(company, rows, save=False)
-        append_rows(CHECKS_PATH, results)
+        append_rows(path, results)
         print(f"{company}: {len(results)} planted claims checked")
 
 
@@ -151,10 +158,10 @@ def run_verifier_pass() -> int:
     return left
 
 
-def planted_groups() -> list[tuple[str, str, list[dict]]]:
+def planted_groups(checks_path) -> list[tuple[str, str, list[dict]]]:
     # only claims that got past the code layers reach the verifier
     passed = []
-    for row in run_eval.read_jsonl(CHECKS_PATH):
+    for row in run_eval.read_jsonl(checks_path):
         if row["layer"] == "passed":
             passed.append(row["id"])
     groups = []
@@ -168,30 +175,42 @@ def planted_groups() -> list[tuple[str, str, list[dict]]]:
     return groups
 
 
-def run_grouped_pass() -> int:
+def verify_group(group: tuple[str, str, list[dict]]) -> list[dict] | None:
+    key, company, rows = group
+    _, results = check_company(company, rows, save=True)
+    found = verifier_rows(company, results)
+    if found is None:
+        return None
+    if not found:
+        found = [{"id": None, "error": None, "company": company, "status": None}]
+    for row in found:
+        row["group"] = key
+    return found
+
+
+def run_grouped_pass(path, checks_path) -> int:
     done = []
-    for row in run_eval.read_jsonl(GROUPED_PATH):
+    for row in run_eval.read_jsonl(path):
         done.append(row["group"])
-    groups = planted_groups()
-    for index, (key, company, rows) in enumerate(groups):
-        if key in done:
-            continue
-        _, results = check_company(company, rows, save=True)
-        found = verifier_rows(company, results)
-        if found is None:
-            return len(groups) - index
-        if not found:
-            found = [{"id": None, "error": None, "company": company, "status": None}]
-        for row in found:
-            row["group"] = key
-        append_rows(GROUPED_PATH, found)
-        print(f"{key}: {len(found)} claims verified")
-    return 0
+    waiting = []
+    for group in planted_groups(checks_path):
+        if group[0] not in done:
+            waiting.append(group)
+    left = 0
+    with ThreadPoolExecutor(GROUPS_AT_ONCE) as pool:
+        for group, found in zip(waiting, pool.map(verify_group, waiting)):
+            if found is None:
+                left += 1
+                continue
+            append_rows(path, found)
+            print(f"{group[0]}: {len(found)} claims verified", flush=True)
+    return left
 
 
-def run_verifier(one_pass) -> None:
-    config.CACHE_DIR = config.ROOT_DIR / "cache" / "eval" / "planted"
+def run_verifier(one_pass, cache_name: str = "planted") -> None:
+    config.CACHE_DIR = config.ROOT_DIR / "cache" / "eval" / cache_name
     config.MAX_RETRIES = run_eval.PATIENT_RETRIES
+    config.MAX_LIMIT_WAITS = run_eval.PATIENT_LIMIT_WAITS
     while True:
         left = one_pass()
         if left == 0:
@@ -412,16 +431,27 @@ def main() -> None:
     run_eval.RESULTS_DIR.mkdir(exist_ok=True)
     command = sys.argv[1]
     if command == "checks":
-        run_checks()
+        run_checks(CHECKS_PATH)
     if command == "verify":
         run_verifier(run_verifier_pass)
     if command == "verify-grouped":
-        run_verifier(run_grouped_pass)
+        run_verifier(lambda: run_grouped_pass(GROUPED_PATH, CHECKS_PATH))
+    if command == "verify-fixed":
+        run_verifier(lambda: run_grouped_pass(FIXED_PATH, CHECKS_PATH), "planted_fixed")
+    if command == "final":
+        run_checks(FINAL_CHECKS_PATH)
+        run_verifier(lambda: run_grouped_pass(FINAL_PATH, FINAL_CHECKS_PATH), "planted_final")
     if command == "summary":
+        checks_path = CHECKS_PATH
         path = VERIFIER_PATH
         if len(sys.argv) > 2 and sys.argv[2] == "grouped":
             path = GROUPED_PATH
-        summary = planted_summary(run_eval.read_jsonl(CHECKS_PATH), run_eval.read_jsonl(path))
+        if len(sys.argv) > 2 and sys.argv[2] == "fixed":
+            path = FIXED_PATH
+        if len(sys.argv) > 2 and sys.argv[2] == "final":
+            checks_path = FINAL_CHECKS_PATH
+            path = FINAL_PATH
+        summary = planted_summary(run_eval.read_jsonl(checks_path), run_eval.read_jsonl(path))
         print(json.dumps(summary, indent=1))
         print(json.dumps(rates(summary), indent=1))
         for problem in code_layer_problems(summary):

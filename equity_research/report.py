@@ -209,10 +209,13 @@ def type_a_lines(lead: dict) -> list[str]:
                          f"{change_text(pair['underlying_change'])} | {change_text(pair['one_off_share'], '%')} |")
     picked = []
     for item in lead["one_offs"]:
-        picked.append(f"claim {item['claim']} ({item['effect']})")
+        if item["claim"] is None:
+            picked.append(f"filed exceptional items total of {item['company']} for {item['period']} ({item['effect']})")
+        else:
+            picked.append(f"claim {item['claim']} ({item['effect']})")
     if not picked:
         picked.append("none")
-    lines += ["", "Rs crore. Net profit is from XBRL; one-offs are verified claims at their reported amounts "
+    lines += ["", "Rs crore. Net profit is from XBRL; one-offs are verified claims, or the filed total, at their reported amounts "
               "(exceptional items are before tax), picked by the lead and added up by code. "
               "One-offs used: " + ", ".join(picked) + "."]
     if lead["pick_errors"]:
@@ -298,7 +301,7 @@ def type_b_lines(lead: dict) -> list[str]:
     if notes:
         lines += [""] + notes
     if lead["pick_errors"]:
-        lines.append("The lead's pick of figures was rejected, so none were used: " + "; ".join(lead["pick_errors"]))
+        lines.append("Some of the lead's picks were refused: " + "; ".join(lead["pick_errors"]))
     return lines
 
 

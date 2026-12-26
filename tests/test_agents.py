@@ -114,7 +114,8 @@ def test_investigator_stops_when_the_budget_runs_out(toolbox, project_dir, monke
 def test_refused_reads_are_free_but_cannot_loop_forever(toolbox, project_dir, monkeypatch):
     replies = []
     for number in range(20):
-        replies.append({"content": "", "tool_calls": [tool_call(str(number), "list_documents", "{}")]})
+        query = json.dumps({"query": f"revenue {number}"})
+        replies.append({"content": "", "tool_calls": [tool_call(str(number), "search_pages", query)]})
     monkeypatch.setattr(llm, "call_llm", scripted_llm(replies, []))
 
     result = investigator("hero", ["Look around."], run_id=1, budget=6)
@@ -122,6 +123,21 @@ def test_refused_reads_are_free_but_cannot_loop_forever(toolbox, project_dir, mo
     # 4 reads before the reserve of 2, then 3 free turns of refused reads, then the closing turn
     assert result["calls_used"] == 4 and not result["finished"]
     assert len(replies) == 20 - 8
+
+
+def test_sending_the_same_calls_again_and_again_ends_the_reading(toolbox, project_dir, monkeypatch):
+    replies = []
+    for number in range(20):
+        replies.append({"content": "", "tool_calls": [tool_call(str(number), "write_claim", json.dumps({
+            "kind": "numeric", "statement": "Revenue was 14,687.43 crore", "metric_label": "revenue",
+            "period": "FY27Q2", "basis": "standalone", "document_id": 1, "page": 1,
+            "quote": "Revenue from operations 14,687.43", "value": 14687.43, "unit": "crore"}))]})
+    monkeypatch.setattr(llm, "call_llm", scripted_llm(replies, []))
+
+    result = investigator("hero", ["Find revenue for FY27Q2."], run_id=1, budget=18)
+
+    # the save, three turns that repeat it, then the closing turn; a figure saved twice costs a call
+    assert len(replies) == 20 - 5 and result["calls_used"] == 5
 
 
 def test_a_rejected_finish_cannot_loop_forever(toolbox, project_dir, monkeypatch):

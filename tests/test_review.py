@@ -3,7 +3,7 @@ import json
 from sqlmodel import select
 
 from equity_research import db, graph, llm, report
-from equity_research.agents import validate_review
+from equity_research.agents import parse_plan, supervisor_review, validate_review
 from equity_research.db import Claim, Run
 from equity_research.graph import clear_company, run_research
 
@@ -127,6 +127,16 @@ def test_follow_up_plans_are_checked():
     assert len(validate_review(plan, AVAILABLE, 10, leads)) == 2
 
 
+def test_a_reply_that_lacks_only_its_last_brace_is_still_read():
+    review = {"decision": "follow_up", "reason": "Missing one-off.",
+              "companies": {"hero": {"budget": 5, "tasks": [FOLLOW_UP_TASK]}}}
+    text = json.dumps(review)
+    assert parse_plan(text[:-1]) == review
+    assert parse_plan("```json\n" + text[:-1] + "\n```") == review
+    # a reply that was cut off lacks more than one
+    assert parse_plan(text[:-2]) is None and parse_plan(text[:-5]) is None
+
+
 def test_the_round_limit_is_kept_by_code(toolbox, project_dir, monkeypatch):
     again = {"hero": {"budget": 5, "tasks": [TASK]}}
     replies = {
@@ -159,6 +169,52 @@ def test_a_rejected_review_ends_the_run_instead_of_failing_it(toolbox, project_d
 
     run = run_row(result["run_id"])
     assert run.status == "done" and run.rounds[0]["reason"].startswith("review rejected: The reply must be JSON")
+
+
+def save_vehicles(status, question_type="B"):
+    # both quarters of hero have a figure for the vehicles sold; the second one has the given status
+    with db.get_session() as session:
+        run = session.get(Run, 1)
+        run.periods = ["FY27Q1", "FY27Q2"]
+        run.config = {"question_type": question_type}
+        session.add(run)
+        for period, given in [("FY27Q1", "verified"), ("FY27Q2", status)]:
+            session.add(Claim(run_id=1, company="hero", kind="numeric", statement="s", metric_label="Vehicles sold",
+                              period=period, status=given))
+        session.commit()
+
+
+def review_hero(monkeypatch, replies):
+    seen = {}
+    monkeypatch.setattr(llm, "call_llm", fake_agents({"supervisor_review": replies}, seen))
+    review = supervisor_review("q", ["hero"], ["FY27Q1", "FY27Q2"], 1, "summary", 10, 2, "B")
+    return review, seen["supervisor_review"]
+
+
+def test_the_supervisor_cannot_finish_while_a_needed_figure_is_not_verified(toolbox, monkeypatch):
+    save_vehicles("unconfirmed")
+    follow_up = {"hero": {"budget": 5, "tasks": [TASK]}}
+    review, asked = review_hero(monkeypatch, [decision("finish", "All verified."),
+                                              decision("follow_up", "Look again.", follow_up)])
+    assert review["decision"] == "follow_up" and len(asked) == 2
+    refusal = asked[1][-1]["content"]
+    assert "You cannot finish yet" in refusal and "hero FY27Q2: vehicles sold" in refusal
+    assert "hero FY27Q1" not in refusal
+    # it is held back once; if it insists, the run goes on to the lead
+    review, asked = review_hero(monkeypatch, [decision("finish", "Done."), decision("finish", "Done.")])
+    assert review["decision"] == "finish" and review["reason"].startswith("review rejected: You cannot finish yet")
+
+
+def test_the_supervisor_can_finish_when_every_needed_figure_is_verified(toolbox, monkeypatch):
+    save_vehicles("verified")
+    review, asked = review_hero(monkeypatch, [decision("finish", "All verified.")])
+    assert review == {"decision": "finish", "reason": "All verified."} and len(asked) == 1
+
+
+def test_other_questions_leave_the_decision_to_the_supervisor(toolbox, monkeypatch):
+    save_vehicles("unconfirmed", question_type="A")
+    review, asked = review_hero(monkeypatch, [decision("finish", "Nothing more to find.")])
+    assert review["decision"] == "finish" and len(asked) == 1
 
 
 def test_no_review_is_asked_when_too_few_calls_are_left(monkeypatch):
