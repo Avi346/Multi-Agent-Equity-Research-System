@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Multi-Agent Equity Research</title>
+  <meta name="description" content="A student project in which a team of AI agents reads the public filings of 18 Indian companies and answers questions about them.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Multi-Agent Equity Research">
+  <meta property="og:description" content="A student project in which a team of AI agents reads the public filings of 18 Indian companies and answers questions about them.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%230E5A47'/%3E%3Crect x='6' y='11' width='20' height='10' fill='%23FFE14A'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="data.js"></script>
+  <script defer src="three.min.js"></script>
+  <script defer src="city.js"></script>
+  <script defer src="systems.js"></script>
+  <script defer src="results.js"></script>
+  <script defer src="guide.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body class="is-home">
+  <canvas id="city" aria-hidden="true"></canvas>
+
+  <header class="top">
+    <a class="title" href="#"><span class="keep">Multi-Agent</span> Equity Research</a>
+    <button class="back" id="back" type="button"><span id="back-text"></span></button>
+    <button class="link menu-button" type="button" popovertarget="menu-box">Menu</button>
+    <nav id="menu-box" aria-label="Main" popover><ul id="menu"><li><a href="https://github.com/Avi346/Multi-Agent-Equity-Research-System">GitHub</a></li></ul></nav>
+  </header>
+
+  <main>
+    <div class="home" id="home">
+      <section class="chapter" id="at-start" data-view="start">
+        <h1><span>Multi-Agent</span> <span>Equity</span> <span>Research</span></h1>
+        <p class="lead">AI agents that research Indian listed companies from their filings, about 600 pages a year per company, and check every figure before using it. Benchmarked against a single agent and RAG.</p>
+        <p class="maker">Made by Aravind V, IIT Kharagpur</p>
+        <p class="try">See how the team answers this question, or <a href="#ask">choose another one</a>:</p>
+        <div id="first-question"></div>
+        <noscript>This page needs JavaScript.</noscript>
+      </section>
+
+      <section class="chapter is-why" id="at-why" data-view="why" hidden>
+        <h2 id="why-title"></h2>
+        <p class="lead" id="why-text"></p>
+        <div class="uses">
+          <a class="use" href="#green">
+            <h3>Find one number</h3>
+            <p>How much of JK Lakshmi’s power is green?</p>
+            <span class="chip is-main">See the answer</span>
+          </a>
+          <a class="use" href="#beds">
+            <h3>Compare companies</h3>
+            <p>Which hospital group was fuller, Fortis or Medanta?</p>
+            <span class="chip is-main">See the answer</span>
+          </a>
+          <a class="use" href="#capacity">
+            <h3>See what’s missing</h3>
+            <p>Did Nuvoco say how busy its cement plants were in Apr–&#8288;Jun 2026?</p>
+            <span class="chip is-main">See the answer</span>
+          </a>
+        </div>
+      </section>
+
+      <section class="chapter is-long" id="at-data" data-view="data" hidden>
+        <div class="pin">
+          <h2>The filings my systems can read</h2>
+          <p class="lead" id="library-size"></p>
+          <div class="kinds-box">
+            <p id="kind-text" role="status"></p>
+            <div class="kinds" id="kinds"></div>
+          </div>
+          <div class="labels" id="labels"></div>
+        </div>
+      </section>
+
+      <section class="chapter is-ways" id="at-systems" data-view="systems" hidden>
+        <div class="pin">
+          <h2>How my three AI systems read the filings</h2>
+          <p class="lead">I built three systems to find out whether a team of AI agents is worth it. They get the same filings, AI models and checks, and only the way they read is <span class="keep">different. <button class="help" id="ways-help" type="button">?</button></span></p>
+          <ul class="steps-list" id="ways"></ul>
+          <div class="readers" id="readers" aria-hidden="true"></div>
+        </div>
+      </section>
+
+      <section class="chapter is-steps" id="at-how" hidden>
+        <div class="pin">
+          <h2>How the team finds one number</h2>
+          <p class="lead">These are the saved steps for a real question. Follow the yellow number.</p>
+          <ol class="steps-list" id="steps"></ol>
+          <div class="stage" id="stage"></div>
+          <button class="next link" id="next" type="button"></button>
+        </div>
+      </section>
+
+      <section class="chapter is-ask" id="at-ask" data-view="ask" hidden>
+        <div id="ask-text">
+          <h2>Try a question</h2>
+          <p class="lead">I asked my systems these questions and saved what they did. Here you can watch it again, only faster. <button class="help" type="button" data-help="I picked these seven by hand to show different outcomes, so they don’t say how often the systems are right. The Results page does. The answer about company debt is from one agent and all the others are from the team. I also shortened the wording, worked out a few of the changes and added last year’s figures myself.">?</button></p>
+        </div>
+        <ul class="questions" id="questions"></ul>
+      </section>
+
+      <section class="chapter is-sheets" id="at-results" data-view="results" hidden>
+        <h2>With five companies at once, the team did best</h2>
+        <div class="intro">
+          <div class="about">
+            <p class="lead">In my sales test, all three systems got the same 12 questions, each about five companies. I wrote down the rules for a right <span class="keep">answer <button class="help" id="results-help" type="button">?</button></span> before I ran it. Every sheet of paper is the answer for one company. With so few questions, the team’s lead could also be <span class="keep">luck. <button class="help" id="luck-help" type="button">?</button></span></p>
+            <ul class="key" id="results-key"></ul>
+            <p class="hint">Click a sheet to see its question and what each system did.</p>
+          </div>
+          <p class="told" id="results-told" role="status"></p>
+        </div>
+        <div class="boards" id="results-boards"></div>
+      </section>
+
+      <section class="chapter is-sheets" id="at-mixed" data-view="results" hidden>
+        <h2>On mixed questions, one agent was just as good</h2>
+        <div class="intro">
+          <div class="about">
+            <p class="lead">My mixed test had 60 questions of many kinds, one on every sheet. The team made more AI calls than one agent but didn’t get more answers right. <span id="mixed-total"></span> <button class="help" id="mixed-help" type="button">?</button></p>
+            <ul class="key" id="mixed-key"></ul>
+            <p class="hint">Click a sheet to see its question and what each system did.</p>
+          </div>
+          <p class="told" id="mixed-told" role="status"></p>
+        </div>
+        <div class="boards" id="mixed-boards"></div>
+      </section>
+
+      <section class="chapter is-sheets" id="at-checks" data-view="results" hidden>
+        <h2>The checks caught all 102 mistakes I planted</h2>
+        <p class="lead">AI sometimes copies the wrong number, so every figure is checked before it is used. To test the checks, I copied 162 figures from the filings and put a mistake into 102 of them on <span class="keep">purpose. <button class="help" id="checks-help" type="button">?</button></span></p>
+        <div class="trays" id="trays"></div>
+        <div class="mistakes" id="mistakes"><span>What I got wrong on purpose:</span></div>
+        <p class="told" id="told-figure" role="status">Click a sheet to see what happened to that figure.</p>
+      </section>
+
+      <section class="chapter is-limits" id="at-limits" data-view="limits" hidden>
+        <div class="limits" id="limits-text">
+          <h2>What I learned and would change</h2>
+          <p class="lead">The team did best when a question was about five companies at once. On simple questions, one agent did best.</p>
+          <ul class="lessons" id="lessons"></ul>
+          <p class="links"><a href="#ask">See more answers</a> <span class="soft">This is a student project and not investment advice.</span></p>
+        </div>
+      </section>
+    </div>
+
+    <section class="chat" id="chat" aria-label="Chat" inert>
+      <div class="thread" id="thread"></div>
+      <button class="more" id="more" type="button" aria-label="Show more" hidden></button>
+      <div class="dock" id="dock"></div>
+    </section>
+  </main>
+
+  <aside class="desk sheet" id="desk" aria-label="Source">
+    <button class="close link" id="close" type="button">Close</button>
+    <div id="evidence"></div>
+  </aside>
+
+  <p class="hidden" id="news" role="status"></p>
+</body>
+</html>

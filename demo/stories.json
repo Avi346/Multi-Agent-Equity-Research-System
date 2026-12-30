@@ -1,0 +1,1151 @@
+{
+  "sheets": {
+    "tvs": {
+      "file": "data/raw/tvsmotor/FY27Q1/results.pdf",
+      "page": 5,
+      "to_crore": 1,
+      "head": [
+        "Quarter Ended, Rs. in Crores",
+        "30.06.2026",
+        "31.03.2026",
+        "30.06.2025"
+      ],
+      "rows": [
+        [
+          "Sales in Numbers",
+          "16,30,558",
+          "15,60,432",
+          "12,76,992"
+        ],
+        [
+          "Revenue from Operations",
+          "13,896.08",
+          "12,807.63",
+          "10,081.00"
+        ]
+      ]
+    },
+    "medanta": {
+      "file": "data/raw/medanta/FY27Q1/results.pdf",
+      "page": 10,
+      "to_crore": 0.1,
+      "head": [
+        "Quarter ended, ₹ in millions",
+        "30 June 2026",
+        "31 March 2026",
+        "30 June 2025"
+      ],
+      "rows": [
+        [
+          "Revenue from operations",
+          "13,040.51",
+          "11,590.47",
+          "10,308.44"
+        ]
+      ]
+    },
+    "jklakshmi": {
+      "file": "data/raw/jklakshmi/FY27Q1/results.pdf",
+      "page": 2,
+      "to_crore": 1,
+      "head": [
+        "Three Months Ended, Rs in Crores",
+        "30.06.2026",
+        "31.03.2026",
+        "30.06.2025"
+      ],
+      "rows": [
+        [
+          "Revenue from Operations",
+          "1904.78",
+          "1901.53",
+          "1740.93"
+        ]
+      ]
+    },
+    "jkcement": {
+      "file": "data/raw/jkcement/FY27Q1/results.pdf",
+      "page": 11,
+      "to_crore": 1,
+      "head": [
+        "Three Months Ended, ₹ in Crores",
+        "30.06.2026",
+        "31.03.2026",
+        "30.06.2025"
+      ],
+      "rows": [
+        [
+          "Revenue from operations",
+          "4,031.72",
+          "3,887.50",
+          "3,352.53"
+        ]
+      ]
+    },
+    "mahindra": {
+      "file": "data/raw/mm/FY27Q1/results.pdf",
+      "page": 18,
+      "to_crore": 1,
+      "head": [
+        "Rs. in Crores",
+        "30th Jun 2026",
+        "31st Mar 2026",
+        "30th Jun 2025"
+      ],
+      "rows": [
+        [
+          "Income from operations",
+          "41,958.76",
+          "39,600.92",
+          "34,142.96"
+        ]
+      ]
+    },
+    "ultratech": {
+      "file": "data/raw/ultratech/FY26Q4/results.pdf",
+      "page": 18,
+      "to_crore": 1,
+      "head": [
+        "Three Months Ended",
+        "31/03/2026",
+        "31/12/2025",
+        "31/03/2025"
+      ],
+      "rows": [
+        [
+          "Revenue from Operations",
+          "24,582.09",
+          "20,087.87",
+          "21,134.68"
+        ]
+      ]
+    },
+    "maruti": {
+      "file": "data/raw/maruti/FY26Q4/results.pdf",
+      "page": 6,
+      "to_crore": 0.1,
+      "head": [
+        "Quarter ended, INR in million",
+        "March 31, 2026",
+        "December 31, 2025",
+        "March 31, 2025"
+      ],
+      "rows": [
+        [
+          "Total Revenue from operations",
+          "524,625",
+          "499,041",
+          "409,201"
+        ]
+      ]
+    },
+    "nuvoco": {
+      "file": "data/raw/nuvoco/FY26Q4/results.pdf",
+      "page": 7,
+      "to_crore": 1,
+      "head": [
+        "Three months ended, ₹ in crore",
+        "March 31, 2026",
+        "December 31, 2025",
+        "March 31, 2025"
+      ],
+      "rows": [
+        [
+          "Revenue from operations",
+          "3,306.75",
+          "2,701.27",
+          "3,042.25"
+        ]
+      ]
+    },
+    "dalmia": {
+      "file": "data/raw/dalmia/FY26Q4/results.pdf",
+      "page": 8,
+      "to_crore": 1,
+      "head": [
+        "For the quarter ended, Rs. Crore",
+        "31-03-26",
+        "31-12-25",
+        "31-03-25"
+      ],
+      "rows": [
+        [
+          "Revenue from operations",
+          "4,245",
+          "3,506",
+          "4,091"
+        ]
+      ]
+    },
+    "kims": {
+      "file": "data/raw/kims/FY26Q4/results.pdf",
+      "page": 13,
+      "to_crore": 0.1,
+      "head": [
+        "Quarter ended, Rupees in millions",
+        "31-Mar-26",
+        "31-Dec-25",
+        "31-Mar-25"
+      ],
+      "rows": [
+        [
+          "Revenue from operations",
+          "10,746",
+          "9,977",
+          "7,969"
+        ]
+      ]
+    }
+  },
+  "why": {
+    "story": "green",
+    "read": "now"
+  },
+  "how": {
+    "story": "growth",
+    "tasks_planned": 5,
+    "tasks": [
+      "Find how many vehicles TVS Motor sold in this quarter and in the same quarter a year before.",
+      "Find the average price of a vehicle in both quarters.",
+      "Find what the managers said about why sales grew."
+    ],
+    "read": "tvs_v1",
+    "claim": 2608,
+    "match": "The checker wasn’t told the page or the number. If it had found something else, this figure would have been left out.",
+    "sum": "tvs_volume",
+    "row": "TVS Motor"
+  },
+  "stories": [
+    {
+      "id": "growth",
+      "name": "five companies",
+      "topic": "sales growth",
+      "lane": "final_ours",
+      "question_id": "Q03",
+      "question": "In Apr–Jun 2026, did sales at five companies grow because they sold more, or because prices went up?",
+      "answer": "At TVS Motor, Medanta and JK Lakshmi, sales grew mostly because they sold more.",
+      "first": "tvs_v1",
+      "caption": "Change compared with a year earlier",
+      "caption_why": "A unit is one vehicle, one tonne of cement, or one day with a hospital bed in use. Sales per unit can also go up because customers buy costlier products or more spare parts, so it isn’t only about prices.",
+      "basis": {
+        "tvsmotor": "standalone",
+        "medanta": "consolidated",
+        "jklakshmi": "consolidated",
+        "jkcement": "consolidated",
+        "mm": "standalone"
+      },
+      "table": {
+        "head": [
+          "",
+          "Sales",
+          "Units sold",
+          "Sales per unit"
+        ],
+        "rows": [
+          [
+            "TVS Motor",
+            "{tvs_sales|+38%}",
+            "{tvs_volume|+28%}",
+            "{tvs_price|+8%}"
+          ],
+          [
+            "Medanta",
+            "{med_sales|+27%}",
+            "{med_volume|+21%}",
+            "{med_price|+5%}"
+          ],
+          [
+            "JK Lakshmi",
+            "{jkl_sales|+9%}",
+            "{jkl_volume|+8%}",
+            "{jkl_price|−0.2%}"
+          ],
+          [
+            "JK Cement",
+            "{jkc_sales|+20%}",
+            "–",
+            "–"
+          ],
+          [
+            "Mahindra",
+            "{mm_sales|+23%}",
+            "–",
+            "–"
+          ]
+        ]
+      },
+      "lines": [
+        {
+          "text": "Why JK Cement has no answer",
+          "why": "Its slide says it sold 18% more cement, which is close to the rise in sales, so it also grew mostly by selling more. The reader had last year’s amount right, but the checker threw it out. The slides give no price for last year.",
+          "pages": [
+            {
+              "file": "data/raw/jkcement/FY27Q1/presentation.pdf",
+              "page": 18,
+              "figures": [
+                "18%"
+              ]
+            }
+          ]
+        },
+        {
+          "text": "Why Mahindra has no answer",
+          "why": "Mahindra reports its SUVs, small trucks and tractors separately. It gives no total for all of them, so the number of vehicles sold is missing."
+        }
+      ],
+      "not_confirmed": {
+        "2611": {
+          "name": "Cement sold"
+        },
+        "2627": {
+          "name": "SUVs sold"
+        },
+        "2626": {
+          "name": "SUVs sold"
+        },
+        "2628": {
+          "name": "Small trucks sold",
+          "wrong": {
+            "text": "Wrong quarter",
+            "why": "The slide shows 61.4 thousand for Apr–Jun 2025. The reader copied the quarter after it.",
+            "figures": [
+              "61.4"
+            ]
+          }
+        }
+      },
+      "evidence": {
+        "tvs_v0": {
+          "sheet": "tvs",
+          "row": 0,
+          "col": 2,
+          "what": "vehicles sold",
+          "unit": "vehicles",
+          "claim": 2624
+        },
+        "tvs_v1": {
+          "sheet": "tvs",
+          "row": 0,
+          "col": 0,
+          "what": "vehicles sold",
+          "unit": "vehicles",
+          "claim": 2608
+        },
+        "tvs_s0": {
+          "sheet": "tvs",
+          "row": 1,
+          "col": 2,
+          "what": "sales"
+        },
+        "tvs_s1": {
+          "sheet": "tvs",
+          "row": 1,
+          "col": 0,
+          "what": "sales"
+        },
+        "tvs_p0": {
+          "sum": "price",
+          "company": "tvsmotor",
+          "label": "Sales per vehicle",
+          "revenue": "tvs_s0",
+          "volume": "tvs_v0",
+          "run": "price_from"
+        },
+        "tvs_p1": {
+          "sum": "price",
+          "company": "tvsmotor",
+          "label": "Sales per vehicle",
+          "revenue": "tvs_s1",
+          "volume": "tvs_v1",
+          "run": "price_to"
+        },
+        "tvs_sales": {
+          "sum": "growth",
+          "company": "tvsmotor",
+          "label": "Change in sales",
+          "from": "tvs_s0",
+          "to": "tvs_s1",
+          "run": "revenue_change_pct"
+        },
+        "tvs_volume": {
+          "sum": "growth",
+          "company": "tvsmotor",
+          "label": "Change in vehicles sold",
+          "from": "tvs_v0",
+          "to": "tvs_v1",
+          "run": "volume_change_pct"
+        },
+        "tvs_price": {
+          "sum": "growth",
+          "company": "tvsmotor",
+          "label": "Change in sales per vehicle",
+          "from": "tvs_p0",
+          "to": "tvs_p1",
+          "run": "price_change_pct"
+        },
+        "med_s0": {
+          "sheet": "medanta",
+          "row": 0,
+          "col": 2,
+          "what": "sales",
+          "xbrl_differs": "filed as 10,308.37 million at the time, 10,308.44 as last year's figure in this later filing"
+        },
+        "med_s1": {
+          "sheet": "medanta",
+          "row": 0,
+          "col": 0,
+          "what": "sales"
+        },
+        "med_b0": {
+          "finding": 2605,
+          "name": "Beds for overnight stays"
+        },
+        "med_f0": {
+          "finding": 2606,
+          "name": "Beds in use"
+        },
+        "med_b1": {
+          "finding": 2613,
+          "name": "Beds for overnight stays"
+        },
+        "med_f1": {
+          "finding": 2614,
+          "name": "Beds in use"
+        },
+        "med_p0": {
+          "finding": 2607,
+          "name": "Daily income per bed in use"
+        },
+        "med_p1": {
+          "finding": 2615,
+          "name": "Daily income per bed in use"
+        },
+        "med_d0": {
+          "sum": "filled_days",
+          "company": "medanta",
+          "label": "Days a bed was in use",
+          "beds": "med_b0",
+          "filled": "med_f0",
+          "run": "volume_from"
+        },
+        "med_d1": {
+          "sum": "filled_days",
+          "company": "medanta",
+          "label": "Days a bed was in use",
+          "beds": "med_b1",
+          "filled": "med_f1",
+          "run": "volume_to"
+        },
+        "med_sales": {
+          "sum": "growth",
+          "company": "medanta",
+          "label": "Change in sales",
+          "from": "med_s0",
+          "to": "med_s1",
+          "run": "revenue_change_pct"
+        },
+        "med_volume": {
+          "sum": "growth",
+          "company": "medanta",
+          "label": "Change in days a bed was in use",
+          "from": "med_d0",
+          "to": "med_d1",
+          "run": "volume_change_pct"
+        },
+        "med_price": {
+          "sum": "growth",
+          "company": "medanta",
+          "label": "Change in daily income per bed in use",
+          "from": "med_p0",
+          "to": "med_p1",
+          "run": "price_change_pct"
+        },
+        "jkl_s0": {
+          "sheet": "jklakshmi",
+          "row": 0,
+          "col": 2,
+          "what": "sales"
+        },
+        "jkl_s1": {
+          "sheet": "jklakshmi",
+          "row": 0,
+          "col": 0,
+          "what": "sales"
+        },
+        "jkl_v0": {
+          "finding": 2616,
+          "name": "Cement sold"
+        },
+        "jkl_v1": {
+          "finding": 2617,
+          "name": "Cement sold"
+        },
+        "jkl_p0": {
+          "finding": 2619,
+          "name": "Price of cement"
+        },
+        "jkl_p1": {
+          "finding": 2620,
+          "name": "Price of cement"
+        },
+        "jkl_sales": {
+          "sum": "growth",
+          "company": "jklakshmi",
+          "label": "Change in sales",
+          "from": "jkl_s0",
+          "to": "jkl_s1",
+          "run": "revenue_change_pct"
+        },
+        "jkl_volume": {
+          "sum": "growth",
+          "company": "jklakshmi",
+          "label": "Change in cement sold",
+          "from": "jkl_v0",
+          "to": "jkl_v1",
+          "run": "volume_change_pct"
+        },
+        "jkl_price": {
+          "sum": "growth",
+          "company": "jklakshmi",
+          "label": "Change in the price of cement",
+          "from": "jkl_p0",
+          "to": "jkl_p1",
+          "run": "price_change_pct"
+        },
+        "jkc_s0": {
+          "sheet": "jkcement",
+          "row": 0,
+          "col": 2,
+          "what": "sales"
+        },
+        "jkc_s1": {
+          "sheet": "jkcement",
+          "row": 0,
+          "col": 0,
+          "what": "sales"
+        },
+        "jkc_sales": {
+          "sum": "growth",
+          "company": "jkcement",
+          "label": "Change in sales",
+          "from": "jkc_s0",
+          "to": "jkc_s1",
+          "run": "revenue_change_pct"
+        },
+        "mm_s0": {
+          "sheet": "mahindra",
+          "row": 0,
+          "col": 2,
+          "what": "sales"
+        },
+        "mm_s1": {
+          "sheet": "mahindra",
+          "row": 0,
+          "col": 0,
+          "what": "sales"
+        },
+        "mm_sales": {
+          "sum": "growth",
+          "company": "mm",
+          "label": "Change in sales",
+          "from": "mm_s0",
+          "to": "mm_s1",
+          "run": "revenue_change_pct"
+        }
+      },
+      "partly": "The team could work it out for TVS Motor, Medanta and JK Lakshmi. For JK Cement and Mahindra it only said that figures are missing. The checker hadn’t confirmed that, so in my test it doesn’t count as right.",
+      "systems": {
+        "rag": "Mahindra gives no total for its vehicles. RAG said so and the checker confirmed it, so it counts as right."
+      }
+    },
+    {
+      "id": "reason",
+      "name": "UltraTech, Maruti and three others",
+      "topic": "cement and cars",
+      "lane": "final_ours",
+      "question_id": "Q06",
+      "question": "Why did sales at UltraTech, Maruti and three others rise from Oct–Dec 2025 to Jan–Mar 2026?",
+      "answer": "UltraTech mostly sold more cement, while Maruti mostly took in more money per vehicle.",
+      "first": "ut_v1",
+      "caption": "Change compared with the quarter before",
+      "caption_why": "A unit is one vehicle or one tonne of cement. UltraTech’s tonnes include its subsidiaries, but its sales and its price don’t, so its three figures don’t fit together exactly.",
+      "basis": {
+        "ultratech": "standalone",
+        "dalmia": "consolidated",
+        "maruti": "consolidated",
+        "kims": "consolidated",
+        "nuvoco": "consolidated"
+      },
+      "table": {
+        "head": [
+          "",
+          "Sales",
+          "Units sold",
+          "Sales per unit"
+        ],
+        "rows": [
+          [
+            "UltraTech",
+            "{ut_sales|+22%}",
+            "{ut_volume|+15%}",
+            "{ut_price|+2%}"
+          ],
+          [
+            "Maruti",
+            "{ms_sales|+5%}",
+            "{ms_volume|+1%}",
+            "{ms_price|+4%}"
+          ],
+          [
+            "Nuvoco",
+            "{nu_sales|+22%}",
+            "{nu_volume|+20%}",
+            "–"
+          ],
+          [
+            "Dalmia",
+            "{da_sales|+21%}",
+            "–",
+            "{da_price|+0.4%}"
+          ],
+          [
+            "KIMS",
+            "{ki_sales|+8%}",
+            "–",
+            "–"
+          ]
+        ]
+      },
+      "partly": "The team could work it out for UltraTech and Maruti. For Nuvoco it said that the price is missing from the filings, and that is the right answer. For Dalmia and KIMS it gave no answer.",
+      "says_missing": [
+        "nuvoco"
+      ],
+      "lines": [
+        {
+          "text": "What Nuvoco doesn’t say",
+          "why": "Its filings don’t give a price per tonne, so my test counts the price as missing. Nuvoco also sells concrete, so dividing its sales by the tonnes of cement wouldn’t give the right price."
+        },
+        {
+          "text": "Why Dalmia has no answer",
+          "why": "The reader found the tonnes sold in both quarters, and they are right. The checker didn’t find them, so they were left out."
+        },
+        {
+          "text": "Why KIMS has no answer",
+          "why": "The slides do say how full its hospitals were in Jan–Mar 2026 and how much money they took in per bed, but neither the reader nor the checker found these figures."
+        }
+      ],
+      "not_confirmed": {
+        "2849": {
+          "name": "Cement sold"
+        },
+        "2863": {
+          "name": "Cement sold"
+        },
+        "2858": {
+          "name": "Beds for overnight stays"
+        }
+      },
+      "systems": {
+        "single": "At Maruti it took the sales in rupees for the number of vehicles, and at UltraTech it missed one of the prices.",
+        "rag": "For Dalmia it had found everything, but the checker confirmed none of it."
+      },
+      "evidence": {
+        "ut_s0": {
+          "sheet": "ultratech",
+          "row": 0,
+          "col": 1,
+          "what": "sales"
+        },
+        "ut_s1": {
+          "sheet": "ultratech",
+          "row": 0,
+          "col": 0,
+          "what": "sales"
+        },
+        "ut_sales": {
+          "sum": "growth",
+          "company": "ultratech",
+          "label": "Change in sales",
+          "from": "ut_s0",
+          "to": "ut_s1",
+          "run": "revenue_change_pct"
+        },
+        "ms_s0": {
+          "sheet": "maruti",
+          "row": 0,
+          "col": 1,
+          "what": "sales"
+        },
+        "ms_s1": {
+          "sheet": "maruti",
+          "row": 0,
+          "col": 0,
+          "what": "sales"
+        },
+        "ms_sales": {
+          "sum": "growth",
+          "company": "maruti",
+          "label": "Change in sales",
+          "from": "ms_s0",
+          "to": "ms_s1",
+          "run": "revenue_change_pct"
+        },
+        "nu_s0": {
+          "sheet": "nuvoco",
+          "row": 0,
+          "col": 1,
+          "what": "sales"
+        },
+        "nu_s1": {
+          "sheet": "nuvoco",
+          "row": 0,
+          "col": 0,
+          "what": "sales"
+        },
+        "nu_sales": {
+          "sum": "growth",
+          "company": "nuvoco",
+          "label": "Change in sales",
+          "from": "nu_s0",
+          "to": "nu_s1",
+          "run": "revenue_change_pct"
+        },
+        "da_s0": {
+          "sheet": "dalmia",
+          "row": 0,
+          "col": 1,
+          "what": "sales"
+        },
+        "da_s1": {
+          "sheet": "dalmia",
+          "row": 0,
+          "col": 0,
+          "what": "sales"
+        },
+        "da_sales": {
+          "sum": "growth",
+          "company": "dalmia",
+          "label": "Change in sales",
+          "from": "da_s0",
+          "to": "da_s1",
+          "run": "revenue_change_pct"
+        },
+        "ki_s0": {
+          "sheet": "kims",
+          "row": 0,
+          "col": 1,
+          "what": "sales"
+        },
+        "ki_s1": {
+          "sheet": "kims",
+          "row": 0,
+          "col": 0,
+          "what": "sales"
+        },
+        "ki_sales": {
+          "sum": "growth",
+          "company": "kims",
+          "label": "Change in sales",
+          "from": "ki_s0",
+          "to": "ki_s1",
+          "run": "revenue_change_pct"
+        },
+        "ut_v0": {
+          "finding": 2846,
+          "name": "Cement sold",
+          "unit": "MnT"
+        },
+        "ut_v1": {
+          "finding": 2847,
+          "name": "Cement sold"
+        },
+        "ut_p0": {
+          "finding": 2848,
+          "name": "Price of cement"
+        },
+        "ut_p1": {
+          "finding": 2859,
+          "name": "Price of cement"
+        },
+        "ut_volume": {
+          "sum": "growth",
+          "company": "ultratech",
+          "label": "Change in cement sold",
+          "from": "ut_v0",
+          "to": "ut_v1",
+          "run": "volume_change_pct"
+        },
+        "ut_price": {
+          "sum": "growth",
+          "company": "ultratech",
+          "label": "Change in the price of cement",
+          "from": "ut_p0",
+          "to": "ut_p1",
+          "run": "price_change_pct"
+        },
+        "ms_v0": {
+          "finding": 2855,
+          "name": "Vehicles sold"
+        },
+        "ms_v1": {
+          "finding": 2854,
+          "name": "Vehicles sold"
+        },
+        "ms_p0": {
+          "sum": "price",
+          "company": "maruti",
+          "label": "Sales per vehicle",
+          "revenue": "ms_s0",
+          "volume": "ms_v0",
+          "run": "price_from"
+        },
+        "ms_p1": {
+          "sum": "price",
+          "company": "maruti",
+          "label": "Sales per vehicle",
+          "revenue": "ms_s1",
+          "volume": "ms_v1",
+          "run": "price_to"
+        },
+        "ms_volume": {
+          "sum": "growth",
+          "company": "maruti",
+          "label": "Change in vehicles sold",
+          "from": "ms_v0",
+          "to": "ms_v1",
+          "run": "volume_change_pct"
+        },
+        "ms_price": {
+          "sum": "growth",
+          "company": "maruti",
+          "label": "Change in sales per vehicle",
+          "from": "ms_p0",
+          "to": "ms_p1",
+          "run": "price_change_pct"
+        },
+        "nu_v0": {
+          "finding": 2844,
+          "name": "Cement sold"
+        },
+        "nu_v1": {
+          "finding": 2845,
+          "name": "Cement sold"
+        },
+        "nu_volume": {
+          "sum": "growth",
+          "company": "nuvoco",
+          "label": "Change in cement sold",
+          "from": "nu_v0",
+          "to": "nu_v1"
+        },
+        "da_p0": {
+          "finding": 2862,
+          "name": "Price of cement"
+        },
+        "da_p1": {
+          "finding": 2864,
+          "name": "Price of cement"
+        },
+        "da_price": {
+          "sum": "growth",
+          "company": "dalmia",
+          "label": "Change in the price of cement",
+          "from": "da_p0",
+          "to": "da_p1"
+        }
+      }
+    },
+    {
+      "id": "beds",
+      "name": "Fortis and Medanta",
+      "topic": "hospital beds",
+      "lane": "open_ours",
+      "question_id": "G02",
+      "question": "Did the hospitals of Fortis and Medanta get fuller in Jul–Sep 2026, and which group was fuller?",
+      "answer": "Yes, both did. Fortis was fuller, with {fortis1|72%} of its beds in use, and Medanta had {medanta1|66.5%}.",
+      "first": "fortis1",
+      "caption": "Beds in use",
+      "caption_why": "This is the share of beds that had a patient in them. The filings call it occupancy. Medanta counts only its beds for overnight stays, so the two shares aren’t worked out in quite the same way.",
+      "table": {
+        "head": [
+          "",
+          "Apr–Jun",
+          "Jul–Sep",
+          "Change"
+        ],
+        "rows": [
+          [
+            "Fortis",
+            "{fortis0|69%}",
+            "{fortis1|72%}",
+            "{fortis|+3 points}"
+          ],
+          [
+            "Medanta",
+            "{medanta0|62.6%}",
+            "{medanta1|66.5%}",
+            "{medanta|+3.9 points}"
+          ]
+        ]
+      },
+      "lines": [
+        {
+          "text": "Both were also fuller than a year earlier",
+          "why": "In Jul–Sep 2025, Fortis had 71% of its beds in use and Medanta had 63.7%.",
+          "pages": [
+            {
+              "file": "data/raw/fortis/FY27Q2/presentation.pdf",
+              "page": 14,
+              "figures": [
+                "71%"
+              ]
+            },
+            {
+              "file": "data/raw/medanta/FY27Q2/presentation.pdf",
+              "page": 36,
+              "figures": [
+                "63.7%"
+              ]
+            }
+          ]
+        }
+      ],
+      "evidence": {
+        "fortis0": {
+          "finding": 3493,
+          "name": "Beds in use",
+          "cell": 2
+        },
+        "fortis1": {
+          "finding": 3494,
+          "name": "Beds in use"
+        },
+        "medanta0": {
+          "finding": 3491,
+          "name": "Beds in use"
+        },
+        "medanta1": {
+          "finding": 3492,
+          "name": "Beds in use"
+        },
+        "fortis": {
+          "sum": "points",
+          "company": "fortis",
+          "label": "Change in beds in use",
+          "from": "fortis0",
+          "to": "fortis1"
+        },
+        "medanta": {
+          "sum": "points",
+          "company": "medanta",
+          "label": "Change in beds in use",
+          "from": "medanta0",
+          "to": "medanta1"
+        }
+      },
+      "systems": {
+        "ours": "Right. This is the answer above.",
+        "single": "Right, with the same figures.",
+        "rag": "Right. For Medanta it gave a rounded figure from another slide."
+      }
+    },
+    {
+      "id": "green",
+      "name": "JK Lakshmi",
+      "topic": "green power",
+      "lane": "open_ours",
+      "question_id": "G01",
+      "question": "How much of JK Lakshmi’s power was green in Jul–Sep 2026?",
+      "answer": "{now|48%} of its power was green. In the quarter before, it was {before|49%}.",
+      "first": "now",
+      "lines": [
+        {
+          "text": "That is more than a year earlier",
+          "why": "The same chart shows 46% for Jul–Sep 2025.",
+          "pages": [
+            {
+              "file": "data/raw/jklakshmi/FY27Q2/presentation.pdf",
+              "page": 19,
+              "figures": [
+                "46%"
+              ]
+            }
+          ]
+        }
+      ],
+      "evidence": {
+        "now": {
+          "finding": 3483,
+          "name": "Share of green power"
+        },
+        "before": {
+          "finding": 3484,
+          "name": "Share of green power"
+        }
+      },
+      "systems": {
+        "ours": "Right. This is the answer above.",
+        "single": "Right, with the same figures.",
+        "rag": "Right. It gave the same figure for this quarter."
+      }
+    },
+    {
+      "id": "capacity",
+      "name": "JK Cement and Nuvoco",
+      "topic": "cement plants",
+      "lane": "open_ours",
+      "question_id": "G08",
+      "question": "How much of their cement capacity did JK Cement and Nuvoco use in Apr–Jun 2026?",
+      "answer": "JK Cement used {used|75%} of its capacity. Nuvoco’s filings don’t give a figure.",
+      "first": "used",
+      "lines": [
+        {
+          "text": "Where the team looked for Nuvoco",
+          "why": "The reader searched Nuvoco’s results, slides and earnings call and found no figure. The checker searched too and didn’t find one either."
+        },
+        {
+          "text": "What JK Cement’s figure covers",
+          "why": "The figure is only for grey cement, the ordinary kind. It leaves out white cement and the companies that JK Cement owns."
+        }
+      ],
+      "not_disclosed": {
+        "nuvoco": [
+          "presentation",
+          "results",
+          "transcript"
+        ]
+      },
+      "evidence": {
+        "used": {
+          "finding": 3571,
+          "name": "Cement capacity in use"
+        }
+      },
+      "systems": {
+        "ours": "Right. At first the reader found nothing for JK Cement, but the checker did, so the reader looked again.",
+        "single": "Missed JK Cement. It had found the right line but didn’t copy it word for word, so the code refused it.",
+        "rag": "Right. The page with JK Cement’s figure was one of those it was given."
+      }
+    },
+    {
+      "id": "debt",
+      "name": "Dalmia and Tata Motors",
+      "topic": "company debt",
+      "lane": "open_single",
+      "question_id": "G06",
+      "question": "How did net debt at Dalmia and Tata Motors change in Apr–Jun 2026, and why?",
+      "answer": "Both owed more. Dalmia had bought cement plants, and Tata Motors paid out more cash than it took in, mostly because of the season.",
+      "answered_by": {
+        "text": "This is one agent’s answer, not the team’s",
+        "why": "Of my three systems, only this one got the whole answer right. What the other two missed is written below."
+      },
+      "first": "dal1",
+      "caption": "Net debt in ₹ crore",
+      "caption_why": "Net debt is what a company has borrowed, minus the cash and investments it could use to pay it back. Each company has its own way of counting it, so compare the change and not the size. One crore is ten million. Tata Motors here is the car business with Jaguar Land Rover, not the trucks.",
+      "table": {
+        "head": [
+          "",
+          "End of March",
+          "End of June",
+          "Change"
+        ],
+        "rows": [
+          [
+            "Dalmia",
+            "{dal0|1,428}",
+            "{dal1|4,431}",
+            "{dal|+210%}"
+          ],
+          [
+            "Tata Motors",
+            "{tata0|30,700}",
+            "{tata1|42,200}",
+            "{tata|+37%}"
+          ]
+        ]
+      },
+      "lines": [
+        {
+          "text": "Why Dalmia owed more",
+          "why": "Its slides say that the debt rose mainly because it bought cement plants in central India."
+        },
+        {
+          "text": "Why Tata Motors owed more",
+          "why": "Its results put the outflow of cash down to “seasonal working capital”. That is money tied up for a while in things like stock and unpaid bills."
+        }
+      ],
+      "systems": {
+        "ours": "Missed a part. For Tata Motors in March it gave the debt of Jaguar Land Rover, not that of the whole group.",
+        "single": "Right. This is the answer above.",
+        "rag": "Missed a part. It had found Dalmia’s debt in June, but the checker couldn’t find it, so it was left out."
+      },
+      "evidence": {
+        "dal0": {
+          "finding": 3542,
+          "name": "Net debt at the end of the quarter"
+        },
+        "dal1": {
+          "finding": 3543,
+          "name": "Net debt at the end of the quarter"
+        },
+        "tata0": {
+          "finding": 3546,
+          "name": "Net debt at the end of the quarter"
+        },
+        "tata1": {
+          "finding": 3544,
+          "name": "Net debt at the end of the quarter"
+        },
+        "dal": {
+          "sum": "growth",
+          "company": "dalmia",
+          "label": "Change in net debt",
+          "from": "dal0",
+          "to": "dal1"
+        },
+        "tata": {
+          "sum": "growth",
+          "company": "tmpv",
+          "label": "Change in net debt",
+          "from": "tata0",
+          "to": "tata1"
+        }
+      }
+    },
+    {
+      "id": "kims",
+      "name": "KIMS",
+      "topic": "new hospitals",
+      "lane": "open_ours",
+      "question_id": "G09",
+      "question": "How did losses at KIMS’s two new Bengaluru hospitals change from Jul–Sep to Oct–Dec 2025?",
+      "wrong": {
+        "text": "This one went wrong",
+        "why": "The checker looked up the figures for KIMS as a whole, not for these two hospitals. They didn’t match, so it threw out four figures that were right. They show that the loss at Mahadevapura nearly halved and the one at Electronic City more than doubled."
+      },
+      "answer": "The team couldn’t say. It had found the operating losses (EBITDA) of both hospitals, but the checker didn’t confirm them.",
+      "first": "found_3578",
+      "lines": [],
+      "not_confirmed": {
+        "3576": {
+          "name": "EBITDA at Mahadevapura"
+        },
+        "3578": {
+          "name": "EBITDA at Mahadevapura"
+        },
+        "3577": {
+          "name": "EBITDA at Electronic City"
+        },
+        "3579": {
+          "name": "EBITDA at Electronic City"
+        }
+      },
+      "evidence": {},
+      "systems": {
+        "ours": "Missed. It had found all four figures, but the checker threw them out.",
+        "single": "Missed. It had found the same four figures, but the checker couldn’t find them.",
+        "rag": "Missed. It said that the filings don’t give these losses, although they do."
+      }
+    }
+  ]
+}
